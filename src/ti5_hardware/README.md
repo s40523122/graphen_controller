@@ -21,7 +21,7 @@ effort 模式的流程、單位換算與待驗證項目見 [docs/TI5_CAN_TORQUE.
 
 | 參數 | 說明 |
 |---|---|
-| `can_config_path` | CAN 通道與馬達對應（`graphen_bringup/config/can_driver_config.json`） |
+| `can_config_path` | CAN 通道與馬達對應（`graphen_bringup/config/can_driver_config.json`）；URDF 中沒有對應馬達的 joint（含 `"enable": false` 的通道）會成為虛擬 joint：介面照常匯出、不送 CAN 指令 |
 | `hw_read_timeout_ms` | CAN 讀取逾時（real 預設 20、real_pd 預設 2，由 bringup launch 決定） |
 | `initial_positions_file` | 位置模式開機時走向的初始姿態 |
 | `max_command_velocity` | 位置模式送往馬達的指令最大變化速度（rad/s，0 為不限速） |

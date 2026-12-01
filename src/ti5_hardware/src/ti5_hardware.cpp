@@ -36,6 +36,15 @@ std::vector<hardware_interface::StateInterface> Ti5Hardware::export_state_interf
             interfaces.emplace_back(name, hardware_interface::HW_IF_EFFORT, &hw_efforts_[i]);
         }
     }
+    for (VirtualJoint & joint : virtual_joints_) {
+        interfaces.emplace_back(joint.name, hardware_interface::HW_IF_POSITION, &joint.position);
+        interfaces.emplace_back(joint.name, hardware_interface::HW_IF_VELOCITY, &joint.velocity);
+        interfaces.emplace_back(joint.name, kCurrentInterface, &joint.current);
+        interfaces.emplace_back(joint.name, kErrorCodeInterface, &joint.error_code);
+        if (control_mode_ == ControlMode::kEffort) {
+            interfaces.emplace_back(joint.name, hardware_interface::HW_IF_EFFORT, &joint.effort);
+        }
+    }
     return interfaces;
 }
 
@@ -47,6 +56,13 @@ std::vector<hardware_interface::CommandInterface> Ti5Hardware::export_command_in
         } else {
             interfaces.emplace_back(joint_names_[i], hardware_interface::HW_IF_POSITION, &hw_commands_[i]);
         }
+    }
+    for (VirtualJoint & joint : virtual_joints_) {
+        interfaces.emplace_back(
+            joint.name,
+            control_mode_ == ControlMode::kEffort ?
+            hardware_interface::HW_IF_EFFORT : hardware_interface::HW_IF_POSITION,
+            control_mode_ == ControlMode::kEffort ? &joint.effort_command : &joint.command);
     }
     return interfaces;
 }
@@ -156,14 +172,18 @@ hardware_interface::CallbackReturn Ti5Hardware::on_init(const hardware_interface
     joint_names_.clear();
     joint_to_channel_.clear();
     joint_to_motor_index_.clear();
+    virtual_joints_.clear();
 
     std::vector<hardware_interface::ComponentInfo> mapped_joints;
+    std::vector<hardware_interface::ComponentInfo> unmapped_joints;
 
     // 從 URDF 讀取所有的 joint 資訊，依 config 對應建立 channel / motor_index，並讀取關節限位
     for (const hardware_interface::ComponentInfo & joint : info.joints) {
         auto jit = joint_map.find(joint.name);
         if (jit == joint_map.end()) {
-            RCLCPP_WARN(rclcpp::get_logger("Ti5Hardware"), "Joint '%s' has no CAN mapping, skipping.", joint.name.c_str());
+            // 沒有馬達（未列在 CAN 設定或通道 enable: false，例如拆下的肢體）：當成虛擬關節，
+            // 介面照常匯出，上層 controller 與 /joint_states 不需要因此改設定
+            unmapped_joints.push_back(joint);
             continue;
         }
         const std::string & ch = jit->second.first;
@@ -186,8 +206,10 @@ hardware_interface::CallbackReturn Ti5Hardware::on_init(const hardware_interface
                 mapped_joints.empty() ? 0u : mapped_joints[0].command_interfaces.size(),
                 mapped_joints.empty() ? "" : (mapped_joints[0].command_interfaces.empty()
                     ? "(empty)" : mapped_joints[0].command_interfaces[0].name.c_str()));
+    std::vector<hardware_interface::ComponentInfo> all_joints = mapped_joints;
+    all_joints.insert(all_joints.end(), unmapped_joints.begin(), unmapped_joints.end());
     std::string mode_interface;
-    for (const hardware_interface::ComponentInfo & joint : mapped_joints) {
+    for (const hardware_interface::ComponentInfo & joint : all_joints) {
         if (joint.command_interfaces.size() != 1 ||
             (joint.command_interfaces[0].name != hardware_interface::HW_IF_POSITION &&
              joint.command_interfaces[0].name != hardware_interface::HW_IF_EFFORT)) {
@@ -210,6 +232,19 @@ hardware_interface::CallbackReturn Ti5Hardware::on_init(const hardware_interface
     control_mode_ = mode_interface == hardware_interface::HW_IF_EFFORT ?
         ControlMode::kEffort : ControlMode::kPosition;
     RCLCPP_INFO(rclcpp::get_logger("Ti5Hardware"), "Command mode: %s.", mode_interface.c_str());
+
+    if (!unmapped_joints.empty()) {
+        std::string names;
+        for (const hardware_interface::ComponentInfo & joint : unmapped_joints) {
+            names += (names.empty() ? "" : ", ") + joint.name;
+            VirtualJoint virtual_joint;
+            virtual_joint.name = joint.name;
+            virtual_joints_.push_back(std::move(virtual_joint));
+        }
+        RCLCPP_WARN(rclcpp::get_logger("Ti5Hardware"),
+                    "%zu joint(s) have no CAN motor and run as virtual joints (no CAN traffic): %s.",
+                    virtual_joints_.size(), names.c_str());
+    }
 
     if (control_mode_ == ControlMode::kEffort) {
         auto it_missed = info.hardware_parameters.find("max_missed_cycles");
@@ -467,6 +502,9 @@ hardware_interface::CallbackReturn Ti5Hardware::on_activate(const rclcpp_lifecyc
             RCLCPP_INFO(rclcpp::get_logger("Ti5Hardware"), "Joint '%s' try to clear error.", joint_names_[i].c_str());
         }
     }
+    if (!activateVirtualJoints()) {
+        return CallbackReturn::ERROR;
+    }
     consecutive_read_fail_cycles_ = 0;
     torque_active_ = false;
     prev_torque_active_ = false;
@@ -501,6 +539,7 @@ hardware_interface::return_type Ti5Hardware::read(const rclcpp::Time & /* time *
     if (is_command_invalid_) {
         return hardware_interface::return_type::ERROR;
     }
+    updateVirtualJoints();
     return control_mode_ == ControlMode::kEffort ? readEffortMode() : readPositionMode();
 }
 
@@ -808,6 +847,42 @@ hardware_interface::return_type Ti5Hardware::writeEffortMode() {
             static_cast<int32_t>(std::lround(current_ma)));
     }
     return hardware_interface::return_type::OK;
+}
+
+bool Ti5Hardware::activateVirtualJoints() {
+    const YAML::Node init_section = initial_positions_["initial_positions"];
+    for (VirtualJoint & joint : virtual_joints_) {
+        // 起點：initial_positions_file 有設定時使用該值，否則為 0
+        double position = 0.0;
+        const YAML::Node init_value = init_section ? init_section[joint.name] : YAML::Node();
+        if (init_value) {
+            try {
+                position = init_value.as<double>();
+            } catch (const YAML::Exception & e) {
+                RCLCPP_ERROR(rclcpp::get_logger("Ti5Hardware"),
+                             "Invalid initial position for virtual joint '%s': %s",
+                             joint.name.c_str(), e.what());
+                return false;
+            }
+        }
+        joint.position = position;
+        joint.command = position;
+        joint.effort_command = kNaN;
+    }
+    return true;
+}
+
+void Ti5Hardware::updateVirtualJoints() {
+    // position 模式：狀態直接等於命令（同 mock）；effort 模式：沒有動力學可模擬，位置保持不動。
+    // 非有限的命令只保留上一筆，不觸發實體馬達的停機（虛擬關節不會送出任何東西）
+    if (control_mode_ != ControlMode::kPosition) {
+        return;
+    }
+    for (VirtualJoint & joint : virtual_joints_) {
+        if (std::isfinite(joint.command)) {
+            joint.position = joint.command;
+        }
+    }
 }
 
 void Ti5Hardware::enterPositionHold(const char * reason) {

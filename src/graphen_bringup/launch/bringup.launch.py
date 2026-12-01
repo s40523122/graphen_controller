@@ -176,6 +176,8 @@ def generate_launch_description():
         # 在 Orin 上以 arm_ik_check 驗證 arm_ik.yaml 之後再改成 True
         'fb70': Robot('fb70_description', None, True, 'error', False),
         # TODO(verify-on-hw): NY 的 CAN 配線（can0–can5，每條腿 / 手臂一條通道）沿用 NY 工作區的設定
+        # 目前雙腳拆下：can_driver_config.json 的 right_leg / left_leg 為 "enable": false，
+        # 腿部 12 軸由 Ti5Hardware 當成虛擬關節（介面照常匯出、不送 CAN）；腿裝回後改回 true
         # 位置伺服的增益由 make_mjcf.py 依頻寬計算（--servo-bandwidth / --servo-damping-ratio）
         'aiterone_ny': Robot('graphen_aiterone_ny_description', 'mjcf/graphen_aiterone_ny.xml', True,
                              'error', True, 'config/can_driver_config.json'),

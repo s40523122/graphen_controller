@@ -91,6 +91,8 @@ bringup 以 `hardware:=` 選擇硬體（預設 `mock`），以 `robot:=` 選擇�
 
 launch 會在 log 印出這次載入的參數檔清單（`controller parameter files: ...`）。
 
+實機拆下部分肢體時（例如 NY 目前拆下雙腳），把 CAN 設定中對應的通道設成 `"enable": false`：那些關節由 `Ti5Hardware` 當成虛擬關節，介面照常匯出、`/joint_states` 照常發布，但不送任何 CAN 指令（position 模式狀態等於命令，effort 模式保持在起點），上層 32 軸的設定不用改。肢體裝回後改回 `true`。
+
 ## 手動測試
 
 ### 控制層

@@ -29,6 +29,10 @@ JointChannelMap loadJointMapFromConfig(const std::string & config_path)
         if (!ch.contains("motors") || !ch["motors"].is_array()) {
             continue;
         }
+        // 停用的通道（例如拆下的肢體）不建立對應：這些 joint 由使用端視為沒有馬達
+        if (ch.contains("enable") && ch["enable"].is_boolean() && !ch["enable"].get<bool>()) {
+            continue;
+        }
         size_t idx = 0;
         for (const auto & mot : ch["motors"]) {
             if (mot.contains("name") && mot["name"].is_string()) {

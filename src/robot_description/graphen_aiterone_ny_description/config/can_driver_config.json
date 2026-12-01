@@ -5,7 +5,7 @@
     },
     "CAN": {
         "right_leg": {
-            "enable": true,
+            "enable": false,
             "channel": "can0",
             "bitrate": 1000000,
             "txqueuelen": 1000,
@@ -21,7 +21,7 @@
             ]
         },
         "left_leg": {
-            "enable": true,
+            "enable": false,
             "channel": "can1",
             "bitrate": 1000000,
             "txqueuelen": 1000,

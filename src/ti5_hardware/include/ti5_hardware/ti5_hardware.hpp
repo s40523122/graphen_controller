@@ -108,6 +108,24 @@ class Ti5Hardware : public hardware_interface::SystemInterface
         };
         static constexpr size_t kNoJoint = std::numeric_limits<size_t>::max();
 
+        /**
+        * @brief 沒有對應 CAN 馬達的 joint（未列在 CAN 設定，或所屬通道 enable: false）
+        *
+        * 介面與實體 joint 相同，上層仍看到完整的 joint；不會送出任何 CAN 指令。
+        * position 模式狀態直接等於命令，effort 模式位置保持在起點；速度、電流、錯誤碼、力矩固定為 0。
+        * 不列入 joint_names_ 與其他實體 joint 的陣列，實體馬達的讀寫、限位與故障處理不受影響。
+        */
+        struct VirtualJoint {
+            std::string name;
+            double position{0.0};
+            double velocity{0.0};
+            double current{0.0};
+            double error_code{0.0};
+            double effort{0.0};
+            double command{0.0};
+            double effort_command{std::numeric_limits<double>::quiet_NaN()};
+        };
+
         hardware_interface::return_type readPositionMode();
         hardware_interface::return_type writePositionMode(const rclcpp::Duration & period);
         hardware_interface::return_type readEffortMode();
@@ -120,6 +138,14 @@ class Ti5Hardware : public hardware_interface::SystemInterface
         * 不用去使能，避免機器人直接軟倒。
         */
         void enterPositionHold(const char * reason);
+        /**
+        * @brief 虛擬 joint 的起點設為 initial_positions_file 的值（沒有則為 0）；格式錯誤時回傳 false
+        */
+        bool activateVirtualJoints();
+        /**
+        * @brief 每次 read() 更新虛擬 joint 的狀態
+        */
+        void updateVirtualJoints();
 
         ControlMode control_mode_{ControlMode::kPosition};
 
@@ -169,6 +195,10 @@ class Ti5Hardware : public hardware_interface::SystemInterface
         */
         std::vector<std::string> joint_names_;
 
+        /**
+        * @brief 虛擬 joint（on_init 決定後不再改變大小，介面指標指向其中的元素）
+        */
+        std::vector<VirtualJoint> virtual_joints_;
         /**
         * @brief 每個 joint 對應的 channel 名稱（與 joint_names_ 同序）
         */
