@@ -44,6 +44,8 @@ using locomotion::RobotState;
 //   log_period       s（預設 1.0，> 0）。拒絕訊息的 ERROR 至少間隔這麼久才再印一次
 //   kp、kd           （選填）一個數字套到全部關節，或依 Context::joint_names 順序各給一個值（>= 0），
 //                    必須同時給或同時省略
+//   reversed_joints  （選填）來源端旋轉方向與本機相反的關節名稱（Context::joint_names 中的名稱）。
+//                    這些關節的位置、速度在收到訊息時取負號，之後的取樣與驗證都以本機的方向進行
 //
 // 只播放這個模式進入之後收到的訊息：進入模式時丟掉之前的軌跡。header.stamp 不使用，
 // 時間原點是 planner 第一次看到這筆軌跡的週期，之後以 update() 的 dt 累加（和 planner、sim time 一致）。
@@ -84,6 +86,7 @@ public:
     if (kp_.empty() != kd_.empty()) {
       throw std::invalid_argument("'kp' and 'kd' must both be set or both be omitted");
     }
+    reversed_ = read_reversed(context);
 
     // 不套用程序的全域參數：ros2_control_node 的 __node 等 remap 會讓所有 node 同名
     static std::atomic<int> next_id{0};
@@ -215,6 +218,23 @@ private:
     return *values;
   }
 
+  // 依 Context::joint_names 順序回傳是否反向；名稱必須是受控關節，避免打錯字時靜默失效
+  static std::vector<bool> read_reversed(const Context & context) {
+    std::vector<bool> reversed(context.joint_names.size(), false);
+    const auto names = context.params.get_string_array("reversed_joints");
+    if (!names) {
+      return reversed;
+    }
+    for (const auto & name : *names) {
+      const auto it = std::find(context.joint_names.begin(), context.joint_names.end(), name);
+      if (it == context.joint_names.end()) {
+        throw std::invalid_argument("'reversed_joints' has an unknown joint: " + name);
+      }
+      reversed[static_cast<size_t>(it - context.joint_names.begin())] = true;
+    }
+    return reversed;
+  }
+
   static double to_seconds(const builtin_interfaces::msg::Duration & duration) {
     return static_cast<double>(duration.sec) + static_cast<double>(duration.nanosec) * 1.0e-9;
   }
@@ -250,6 +270,19 @@ private:
       point.time = to_seconds(source.time_from_start);
       point.positions = source.positions;
       point.velocities = source.velocities;
+      // 來源端方向相反的關節在這裡轉成本機方向；長度不符的點留給 validate() 拒絕
+      for (size_t joint = 0; joint < trajectory->command_index.size(); ++joint) {
+        const int index = trajectory->command_index[joint];
+        if (index < 0 || !reversed_[static_cast<size_t>(index)]) {
+          continue;
+        }
+        if (joint < point.positions.size()) {
+          point.positions[joint] = -point.positions[joint];
+        }
+        if (joint < point.velocities.size()) {
+          point.velocities[joint] = -point.velocities[joint];
+        }
+      }
       trajectory->points.push_back(std::move(point));
     }
     if (const auto error = validate(*trajectory)) {
@@ -278,6 +311,7 @@ private:
   std::vector<std::string> joint_names_;
   std::vector<double> kp_;
   std::vector<double> kd_;
+  std::vector<bool> reversed_;   // 依 joint_names 順序
   double timeout_{0.5};
   std::chrono::duration<double> log_period_{1.0};
   locomotion::Logger log_;
