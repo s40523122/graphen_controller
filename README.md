@@ -331,9 +331,12 @@ ros2 param set /bt_runner gp_face_v_slow 3.0           # 執行中調整；小�
 ```bash
 ros2 launch graphen_bringup bringup.launch.py use_hands:=true
 ros2 control list_hardware_components               # 多出 left_hand_hardware、right_hand_hardware
+ros2 control list_controllers                       # 多出 left_hand_group_controller、right_hand_group_controller
 ```
 
-目前沒有 controller 驅動手部 joint，只會發布狀態。
+手部併入控制鏈：launch 依 [hands.yaml](src/graphen_bringup/config/hands.yaml) 加上兩個手部子群組（`PositionController`，PD 模式也是位置控制），並產生疊加檔（放在所有參數檔最後），把 `switch_group_controller` 擴充為 32 + 26 軸：接線清單加上手部，`planner_max_steps`、`choreo` / `bvh` 與各模式的 `max_steps` 在後面補上 `hands.max_step`（`hands.mode_max_step` 可依模式覆寫，`trajectory` 預設不限速），`trajectory` 的 `kp` / `kd` 陣列補 0。本機 `controllers.yaml` 不用改。手和本體共用模式與切換規則：`trajectory` 一筆訊息可以同時控制手指（名稱如 `right_thumb_yaw_joint`），`stop` / hold 也會停住手。
+
+限制：policy 庫設定檔中的 `max_steps` 是 32 個，開啟手時那些 policy 會載入失敗（`'max_steps' must contain 58 entries`）；BVH 每個手部 joint 會印一行「沒有 BVH 資料」。
 
 ### T170 實機
 

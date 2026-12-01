@@ -1,0 +1,80 @@
+# 靈巧手併入控制鏈（use_hands:=true 時由 bringup.launch.py 讀取，不直接當成參數檔載入）。
+#
+# launch 依這份檔案產生疊加檔（放在所有參數檔最後）：
+#   - controller_manager 與手部子群組的定義原樣帶入
+#   - switch_group_controller 的接線清單依各手部子群組的 input_interfaces 加在本體之後
+#     （command / state / target_state / velocity_state / sample_period）
+#   - 依軸數排列的陣列在後面補上手的值：planner_max_steps、choreo.max_steps、bvh.max_steps、
+#     bvh.approach_max_steps、各模式的 max_steps（有寫時）用 hands.max_step（mode_max_step 可依模式覆寫）；
+#     JointTrajectoryFollower 模式的 kp / kd 陣列補 0（手是位置控制，增益不使用）
+# 手的硬體只有 position command，所以 PD 模式（mujoco_pd / real_pd）也使用 PositionController。
+# 注意：policy 庫設定檔中的 max_steps（32 個）不會被補齊，開啟手時那些 policy 會載入失敗。
+
+controller_manager:
+  ros__parameters:
+    left_hand_group_controller:
+      type: graphen_control/PositionController
+
+    right_hand_group_controller:
+      type: graphen_control/PositionController
+
+left_hand_group_controller:
+  ros__parameters:
+    reference_publish_rate: 50.0
+    tracking_publish_rate: 50.0
+    output_enabled: true
+    input_interfaces: [left_thumb_yaw_joint, left_thumb_mcp_joint, left_thumb_dip_joint,
+                       left_index_yaw_joint, left_index_mcp_joint, left_index_pip_joint,
+                       left_middle_yaw_joint, left_middle_mcp_joint, left_middle_pip_joint,
+                       left_ring_mcp_joint, left_ring_pip_joint,
+                       left_pinky_mcp_joint, left_pinky_pip_joint]
+    output_interfaces:
+      - left_thumb_yaw_joint/position
+      - left_thumb_mcp_joint/position
+      - left_thumb_dip_joint/position
+      - left_index_yaw_joint/position
+      - left_index_mcp_joint/position
+      - left_index_pip_joint/position
+      - left_middle_yaw_joint/position
+      - left_middle_mcp_joint/position
+      - left_middle_pip_joint/position
+      - left_ring_mcp_joint/position
+      - left_ring_pip_joint/position
+      - left_pinky_mcp_joint/position
+      - left_pinky_pip_joint/position
+
+right_hand_group_controller:
+  ros__parameters:
+    reference_publish_rate: 50.0
+    tracking_publish_rate: 50.0
+    output_enabled: true
+    input_interfaces: [right_thumb_yaw_joint, right_thumb_mcp_joint, right_thumb_dip_joint,
+                       right_index_yaw_joint, right_index_mcp_joint, right_index_pip_joint,
+                       right_middle_yaw_joint, right_middle_mcp_joint, right_middle_pip_joint,
+                       right_ring_mcp_joint, right_ring_pip_joint,
+                       right_pinky_mcp_joint, right_pinky_pip_joint]
+    output_interfaces:
+      - right_thumb_yaw_joint/position
+      - right_thumb_mcp_joint/position
+      - right_thumb_dip_joint/position
+      - right_index_yaw_joint/position
+      - right_index_mcp_joint/position
+      - right_index_pip_joint/position
+      - right_middle_yaw_joint/position
+      - right_middle_mcp_joint/position
+      - right_middle_pip_joint/position
+      - right_ring_mcp_joint/position
+      - right_ring_pip_joint/position
+      - right_pinky_mcp_joint/position
+      - right_pinky_pip_joint/position
+
+# launch 專用（不傳給 controller）
+hands:
+  # 子群組（依序加在本體之後）
+  groups: [left_hand_group_controller, right_hand_group_controller]
+  # 手部關節每週期的最大移動量（rad/週期），補進各陣列；100 Hz 下 0.02 約 2 rad/s
+  max_step: 0.02
+  # 依模式覆寫：trajectory 與本體一樣不限速，否則手跟不上外部軌跡
+  # TODO(verify-on-hw): 實機使用前要改成有意義的上限
+  mode_max_step:
+    trajectory: 10.0

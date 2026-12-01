@@ -115,7 +115,7 @@ graph LR
 - 本體 `UpperBody` 有 32 個 joint（雙臂、腰、頭、雙腿），每個 joint 為 position 指令；狀態為 position、velocity，以及自訂的 `current`（濾波電流）、`error_code`（馬達錯誤碼）。自訂介面不在 `/joint_states`（只有 position / velocity / effort），要從 `/dynamic_joint_states` 或 `~/states` 觀察；mock 中兩者沒有資料（NaN）。32 個 joint 都由 `switch_group_controller` 經 6 個子群組 controller（左臂 7、右臂 7、腰 3、頭 3、左腿 6、右腿 6）驅動，子群組的 type 依控制方式由 `hardware/position_common.yaml` / `hardware/pd_common.yaml` 決定：`hardware:=mujoco_pd` / `real_pd` 為 `PdController`（§2.3，接線共用 `hardware/pd_common.yaml`），其他為 `PositionController`。`real_pd` 時 joint 的 command 為 effort，另有由回饋電流估計的 `effort` state。
 - 本體的 hardware component 由 launch 參數 `hardware` 決定：`mock` 為 `mock_components/GenericSystem`，`mujoco` / `mujoco_pd` 為 `graphen_mujoco/MujocoSystem`（§2.10），`real` / `real_pd` 為 `ti5_hardware/Ti5Hardware`（CAN；`real` 為位置模式，`real_pd` 為電流模式，模式由 URDF 的 command interface 決定，見 [TI5_CAN_TORQUE.md](TI5_CAN_TORQUE.md)）。實機，參數來自 [can_driver_config.json](../src/graphen_bringup/config/can_driver_config.json) 與 [real_initial_positions.yaml](../src/graphen_bringup/config/real_initial_positions.yaml)。URDF 中沒有 CAN 馬達的 joint（未列在 CAN 設定，或通道 `"enable": false`）由 `Ti5Hardware` 當成虛擬 joint（D50）。
 - 本體的 URDF（幾何、慣量、軸向、極限）由 launch 參數 `robot` 決定：`ti5_t170` 引用 `ti5_t170_description` 的 T170-V2.1-A0（與 ti5_t170 MJCF 同一份 CAD）並以 `dexterous_hand_description` 掛上雙手；`ti5_170a` 與 `fb70`（沒有自己的 URDF）用 `ti5_170a_graphen` 的 `robot.urdf.xacro`。三者 32 個本體 joint 名稱相同，ros2_control 區塊共用。`robot` 預設 `ti5_170a`（一直以來實機用的 URDF），所有 hardware 相同。
-- `use_hands:=true` 時另外加入左右手兩個 system（各 13 個 joint，`hardware:=real` / `real_pd` 時用實機，其他為 mock），目前沒有 controller 驅動。
+- `use_hands:=true` 時另外加入左右手兩個 system（各 13 個 joint，`hardware:=real` / `real_pd` 時用實機，其他為 mock），並由 launch 把手部子群組 `left/right_hand_group_controller`（`PositionController`）併入 `switch_group_controller`（32 + 26 軸，D51）。
 - joint 分組（left_arm、right_arm、left_hand、right_hand、waist、head）定義在 [ti5_170a_graphen.srdf](../src/robot_description/ti5_170a_graphen/config/ti5_170a_graphen.srdf)，只作為子群組劃分的參考，程式不讀取。
 
 上圖是預設的 mock IMU（`use_mock_imu:=true`）。實機 IMU（`use_mock_imu:=false`）時：
@@ -510,14 +510,14 @@ launch argument：
 | `mujoco_model` / `mujoco_viewer_port` | `""` / `9870` | （MuJoCo）指定 MJCF 路徑（空的時候依 `robot`）/ viewer 的 UDP port |
 | `hw_read_timeout_ms` | `20` | `ti5_hardware` 的 CAN 讀取 timeout |
 | `max_command_velocity` | `0.5` | `ti5_hardware` 送往馬達的指令最大變化速度（rad/s，0 為不限速）；開機走向 `real_initial_positions` 時也受限，應 >= planner 速度 |
-| `use_hands` | `false` | 啟用靈巧手 ros2_control（`hardware:=real` / `real_pd` 時用實機，其他為 mock） |
+| `use_hands` | `false` | 啟用靈巧手 ros2_control（`hardware:=real` / `real_pd` 時用實機，其他為 mock），並把手併入控制鏈（`config/hands.yaml`） |
 | `left_hand_port` / `right_hand_port` | `/dev/ttyUSB1` / `/dev/ttyUSB0` | 實機靈巧手的 serial port |
 | `hand_baudrate` | `115200` | 實機靈巧手的鮑率 |
 | `use_mock_imu` | `true` | （`mock` / `real` / `real_pd`）`true`：mock `imu_sensor/*` + `sensor_forwarder`（[imu/mock.yaml](../src/graphen_bringup/config/imu/mock.yaml)）；`false`：實機 IMU（[imu/imu16460.yaml](../src/graphen_bringup/config/imu/imu16460.yaml)）。MuJoCo 時由 MujocoSystem 提供（[imu/mujoco.yaml](../src/graphen_bringup/config/imu/mujoco.yaml)）。`imu_sensor_broadcaster`（[imu/common.yaml](../src/graphen_bringup/config/imu/common.yaml)）在所有情況都啟動 |
 | `imu_port` | `/dev/ttyTHS1` | 實機 IMU 的 serial port |
 | `imu_baudrate` | `921600` | 實機 IMU 的鮑率 |
 
-`hardware`、`robot`、`use_mock_imu` 同時傳給 xacro（選擇 hardware component、URDF 本體與 sensor 區塊）和 controller_manager 的參數檔組合；`use_hands` 只傳給 xacro。ROS 參數檔無法以 condition 切換，所以 controller_manager 在 `OpaqueFunction` 中建立，依序載入：
+`hardware`、`robot`、`use_mock_imu` 同時傳給 xacro（選擇 hardware component、URDF 本體與 sensor 區塊）和 controller_manager 的參數檔組合；`use_hands` 傳給 xacro，並決定是否加入 `hands.yaml` 產生的疊加檔與手部子群組的 spawner（D51）。ROS 參數檔無法以 condition 切換，所以 controller_manager 在 `OpaqueFunction` 中建立，依序載入：
 
 1. `controllers.yaml`（本機檔）：與硬體無關的模式、switch 接線、子群組的 `output_enabled` 等
 2. 依控制方式二選一：`hardware/position_common.yaml`（`mock` / `mujoco` / `real`：`update_rate` 100、6 個 `PositionController` 子群組與介面接線）或 `hardware/pd_common.yaml`（`mujoco_pd` / `real_pd`：`update_rate` 200、6 個 `PdController` 子群組的 `joints`，以及 switch 的 `velocity/kp/kd_command_interfaces`）
@@ -1069,6 +1069,7 @@ Sequence
 | D48 | `bt_runner` 把所有 `gp_*` 參數同步到 blackboard（設定檔中的自動宣告），不再逐一寫在程式中 | 新的樹（例如 face_track 的十幾個參數）只要改設定檔；型別以參數為準，與 port 不一致時在啟動或修改時就失敗，不會到 tick 才出錯 |
 | D49 | 輸入來自 ROS topic、需要自己建立 rclcpp node 的 locomotion plugin 放在 `graphen_ros_bridge`（第一個是 `JointTrajectoryFollower`），不放進 `graphen_locomotion`；取樣等與傳輸無關的邏輯放在 header-only 的 `trajectory_sampler.hpp` | `graphen_locomotion` 的介面與內建 plugin 不依賴 rclcpp，外部（非 ROS）演算法與離線工具（`choreo_check`、影子試播）只需要它；plugin 自己開 node 會讓這個邊界失效。代價：這類 plugin 有自己的 executor thread，輸入不經過 `RobotState`，也不能在沒有 rclcpp 的環境中載入。之後若改成由 controller 統一訂閱、經 `RobotState` 交給 plugin（同 `pose_targets`），取樣層可以沿用 |
 | D50 | `Ti5Hardware` 把 URDF 中沒有 CAN 馬達的 joint（未列在 CAN 設定，或所屬通道 `"enable": false`，`can_driver::loadJointMapFromConfig` 略過停用的通道）當成虛擬 joint：介面與實體 joint 相同，position 模式狀態直接等於命令，effort 模式保持在起點，速度 / 電流 / 錯誤碼為 0，不送 CAN 指令；起點取 `real_initial_positions` 的值（沒有則為 0）。虛擬 joint 不列入實體 joint 的陣列，非有限命令只保留上一筆、不觸發實體馬達的停機，effort 模式切換到電流模式也只看實體 joint | 實機拆下部分肢體（NY 拆下雙腳）時，上層（32 軸的子群組、`switch_group_controller`、各模式的 `max_steps`、`/joint_states`）不用另外維護一份設定，各播放模式照常可用。以前沒有對應的 joint 只是略過、不匯出介面，上層 controller 會啟動失敗。代價：拆下的肢體在 `/joint_states` 看起來仍在動，且不再因 CAN 設定漏列 joint 而報錯，要從 log 的 WARN（列出虛擬 joint）確認 |
+| D51 | `use_hands:=true` 時，launch 依 `config/hands.yaml` 產生疊加檔（放在所有參數檔最後）：手部子群組的定義原樣帶入，`switch_group_controller` 的接線清單（command / state / target_state / velocity_state / sample_period）依子群組的 `input_interfaces` 加在本體之後，依軸數排列的已知參數（`planner_max_steps`、`choreo.max_steps`、`bvh.max_steps` / `approach_max_steps`、各模式的 `max_steps`、`JointTrajectoryFollower` 模式的 `kp` / `kd`）補上手的值；原本的長度不等於本體軸數時 launch 失敗。spawner 串接改在 `OpaqueFunction` 中依 `use_hands` 組合 | 手要和本體共用模式與切換規則（`trajectory` 同時控制手指、stop / hold 也停住手），而 controller 與 plugin 都以名稱或 `joint_names` 運作，不需要改 C++。本機 `controllers.yaml` 不必維護 32 / 58 軸兩套。只補明確列出的參數名稱，不以「長度剛好 32」猜測。代價：policy 庫等執行時才載入的內容中的 `max_steps`（32 個）不會被補齊，開啟手時那些 policy 會載入失敗；情境的 `scenario_params` 在疊加檔之前，它覆寫的陣列也會被補齊 |
 
 ---
 

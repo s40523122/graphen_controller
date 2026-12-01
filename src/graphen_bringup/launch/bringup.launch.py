@@ -26,6 +26,8 @@ def generate_launch_description():
     # 與硬體無關的設定（模式、switch 接線）；控制方式依 hardware:= 疊加 hardware/<position|pd>_common.yaml、
     # IMU 疊加 imu/*.yaml，PD 增益依 robot:= 取自模型套件
     controllers_yaml_file = os.path.join(config_dir, 'controllers.yaml')
+    # use_hands:=true 時把靈巧手併入控制鏈的設定（見 hands_parameter_file）
+    hands_yaml_file = os.path.join(config_dir, 'hands.yaml')
     # 實機本體（ti5_hardware）使用的 CAN 設定與初始位置。CAN 配線依 robot 而定（Robot.can_config），
     # 模型沒有自己的配線時用這份
     default_can_config_file = os.path.join(bringup_share, 'config', 'can_driver_config.json')
@@ -85,7 +87,8 @@ def generate_launch_description():
                         'to real_initial_positions at startup (0 disables)'),
         DeclareLaunchArgument(
             'use_hands', default_value='false',
-            description='Enable dexterous hands ros2_control (real only with hardware:=real / real_pd)'),
+            description='Enable dexterous hands ros2_control and add them to the control chain '
+                        '(config/hands.yaml; real only with hardware:=real / real_pd)'),
         DeclareLaunchArgument(
             'left_hand_port', default_value='/dev/ttyUSB1',
             description='Serial port of the real left hand'),
@@ -229,7 +232,8 @@ def generate_launch_description():
     # 把 arm_ik_config 帶入 switch_group_controller：choreo.arm_ik_config（編舞的路徑碰撞檢查），
     # 以及所有 plugin 為 graphen_arm_ik/ArmServoAlgorithm 的模式（<mode>.arm_ik_config）。
     # 模式從已組合的參數檔中找出，不寫死模式名稱。回傳產生的參數檔（暫存檔），沒有要帶入的值時為 None
-    def arm_ik_parameter_file(path, files):
+    # 依載入順序組合各參數檔中 switch_group_controller 的參數（巢狀的 dict 合併一層，同 ROS 參數覆寫）
+    def merged_switch_params(files):
         merged = {}
         for f in files:
             with open(f) as stream:
@@ -240,6 +244,10 @@ def generate_launch_description():
                     merged[key] = {**merged[key], **value}
                 else:
                     merged[key] = value
+        return merged
+
+    def arm_ik_parameter_file(path, files):
+        merged = merged_switch_params(files)
         injected = {'choreo': {'arm_ik_config': path}}
         for mode in merged.get('modes') or []:
             settings = merged.get(mode)
@@ -302,6 +310,81 @@ def generate_launch_description():
         return [SetLaunchConfiguration('hw_read_timeout_ms', timeout)]
 
     set_hw_read_timeout = OpaqueFunction(function=resolve_hw_read_timeout)
+
+    # 靈巧手併入控制鏈（use_hands:=true）：依 config/hands.yaml 產生疊加檔，放在所有參數檔最後。
+    # 手部子群組的接線加在本體之後，依軸數排列的陣列補上手的值（見 hands.yaml 的說明）；
+    # 本機 controllers.yaml 不需要另一套 58 軸的版本。回傳 (疊加檔, 手部子群組, 補上的軸數)
+    def hands_parameter_file(files):
+        with open(hands_yaml_file) as stream:
+            hands = yaml.safe_load(stream) or {}
+        settings = hands.pop('hands', None) or {}
+        groups = settings.get('groups') or []
+        max_step = settings.get('max_step')
+        mode_max_step = settings.get('mode_max_step') or {}
+        if not groups or not isinstance(max_step, (int, float)) or not max_step > 0.0:
+            raise RuntimeError(f'{hands_yaml_file}: hands.groups and a positive hands.max_step are required')
+        joints = []  # (子群組, joint)
+        for group in groups:
+            names = ((hands.get(group) or {}).get('ros__parameters') or {}).get('input_interfaces')
+            if not names:
+                raise RuntimeError(f'{hands_yaml_file}: {group}.input_interfaces is missing')
+            joints += [(group, name) for name in names]
+        count = len(joints)
+
+        merged = merged_switch_params(files)
+        body = len(merged.get('command_interfaces') or [])
+        if body == 0:
+            raise RuntimeError('use_hands: switch_group_controller.command_interfaces is empty')
+        overlay = {}
+
+        def append(key, extra):
+            values = merged.get(key) or []
+            if values:
+                overlay[key] = list(values) + extra
+
+        append('command_interfaces', [f'{group}/{name}' for group, name in joints])
+        append('state_interfaces', [f'{name}/position' for _, name in joints])
+        append('target_state_interfaces', [f'{name}/position' for _, name in joints])
+        append('velocity_state_interfaces', [f'{name}/velocity' for _, name in joints])
+        append('sample_period_interfaces', [f'{group}/sample_period' for group in groups])
+
+        def padded(where, values, value):
+            if len(values) != body:
+                raise RuntimeError(
+                    f'use_hands: {where} has {len(values)} entries, expected {body} '
+                    '(one per body command interface)')
+            return list(values) + [float(value)] * count
+
+        overlay['planner_max_steps'] = padded(
+            'planner_max_steps', merged.get('planner_max_steps') or [], max_step)
+        for section, keys in (('choreo', ['max_steps']), ('bvh', ['max_steps', 'approach_max_steps'])):
+            settings_of = merged.get(section) or {}
+            for key in keys:
+                if settings_of.get(key):
+                    overlay.setdefault(section, {})[key] = padded(
+                        f'{section}.{key}', settings_of[key], max_step)
+        for mode in merged.get('modes') or []:
+            mode_settings = merged.get(mode) or {}
+            if not isinstance(mode_settings, dict):
+                continue
+            if mode_settings.get('max_steps'):
+                overlay.setdefault(mode, {})['max_steps'] = padded(
+                    f'{mode}.max_steps', mode_settings['max_steps'], mode_max_step.get(mode, max_step))
+            elif mode in mode_max_step:
+                # 沒有自己的 max_steps 時沿用 planner_max_steps，要覆寫手的值就得寫出整組
+                overlay.setdefault(mode, {})['max_steps'] = (
+                    list(merged['planner_max_steps']) + [float(mode_max_step[mode])] * count)
+            # 外部關節軌跡的增益陣列：手是位置控制，補 0（不使用）
+            if mode_settings.get('plugin') == 'graphen_ros_bridge/JointTrajectoryFollower':
+                for key in ('kp', 'kd'):
+                    if isinstance(mode_settings.get(key), list) and len(mode_settings[key]) > 1:
+                        overlay.setdefault(mode, {})[key] = padded(f'{mode}.{key}', mode_settings[key], 0.0)
+
+        hands['switch_group_controller'] = {'ros__parameters': overlay}
+        out = tempfile.NamedTemporaryFile('w', prefix='graphen_hands_', suffix='.yaml', delete=False)
+        with out:
+            yaml.safe_dump(hands, out)
+        return out.name, groups, count
 
     robot_description_raw = Command([
         'xacro ', xacro_file,
@@ -392,6 +475,12 @@ def generate_launch_description():
         # 情境 launch 的覆寫（例如一開始就進入 RL 模式），不改本機 controllers.yaml
         if scenario_params.perform(context):
             files.append(scenario_params.perform(context))
+        # 靈巧手：由前面所有參數檔推導，所以放在最後
+        if IfCondition(use_hands).evaluate(context):
+            hands_file, hand_groups, hand_joints = hands_parameter_file(files)
+            files.append(hands_file)
+            arm_ik_messages.append(LogInfo(
+                msg=f'hands: +{hand_joints} joints ({", ".join(hand_groups)}) from {hands_yaml_file}'))
         def shown(path):
             return os.path.relpath(path, config_dir) if path.startswith(config_dir) else path
         return arm_ik_messages + [LogInfo(msg=f'robot: {robot_name} (URDF body, MJCF, PD gains, CAN wiring)'),
@@ -448,8 +537,8 @@ def generate_launch_description():
         output='screen'
     )
 
-    # 4. 下游子群組（32 軸，依部位分組），依序啟動
-    sub_group_controllers = [
+    # 4. 下游子群組（本體 32 軸依部位分組；use_hands:=true 時加上 hands.yaml 的手部子群組），依序啟動
+    body_sub_group_controllers = [
         'left_arm_group_controller',
         'right_arm_group_controller',
         'waist_group_controller',
@@ -457,37 +546,37 @@ def generate_launch_description():
         'left_leg_group_controller',
         'right_leg_group_controller',
     ]
-    spawn_sub_group_controllers = [
-        Node(
+
+    def spawner(name):
+        return Node(
             package='controller_manager',
             executable='spawner',
             arguments=[name],
             output='screen'
         )
-        for name in sub_group_controllers
-    ]
-
-    # 5. 上游 Switch Group
-    spawn_switch_group_controller = Node(
-        package='controller_manager',
-        executable='spawner',
-        arguments=['switch_group_controller'],
-        output='screen'
-    )
 
     # ===== 嚴格順序控制：確保廣播器與所有下游 Controller 完全就緒後，才啟動頂層 SwitchGroupController =====
     # Broadcaster -> 子群組 1 -> ... -> 子群組 N -> switch_group_controller
-    spawn_chain = [spawn_joint_state_broadcaster] + spawn_sub_group_controllers + [
-        spawn_switch_group_controller]
-    delayed_spawners = [
-        RegisterEventHandler(
-            event_handler=OnProcessExit(
-                target_action=previous,
-                on_exit=[following]
+    # 子群組清單依 use_hands 決定，所以在 OpaqueFunction 中組合（有 condition 的 Node 不會結束，串不起來）
+    def create_spawn_chain(context):
+        sub_groups = list(body_sub_group_controllers)
+        if IfCondition(use_hands).evaluate(context):
+            with open(hands_yaml_file) as stream:
+                sub_groups += ((yaml.safe_load(stream) or {}).get('hands') or {}).get('groups') or []
+        chain = [spawn_joint_state_broadcaster] + [spawner(name) for name in sub_groups] + [
+            spawner('switch_group_controller')]
+        # 第一個（broadcaster）直接放在 LaunchDescription，其餘由前一個結束時啟動
+        return [
+            RegisterEventHandler(
+                event_handler=OnProcessExit(
+                    target_action=previous,
+                    on_exit=[following]
+                )
             )
-        )
-        for previous, following in zip(spawn_chain[:-1], spawn_chain[1:])
-    ]
+            for previous, following in zip(chain[:-1], chain[1:])
+        ]
+
+    delayed_spawners = [OpaqueFunction(function=create_spawn_chain)]
 
     return LaunchDescription(declare_args + [
         set_mujoco_model,  # 必須在使用 robot_description 的 node 之前
