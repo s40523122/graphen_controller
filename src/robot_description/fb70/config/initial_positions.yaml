@@ -1,0 +1,49 @@
+# 本模型的初始姿態（mock 與 MuJoCo 的 ros2_control 初始值，graphen_bringup 依 robot:= 選擇這份）。
+# 32 個本體關節都要列出（缺少時 xacro 展開失敗）；靈巧手的初始值在 dexterous_hand_description，不在這裡。
+# 實機開機要走到的位置是另一份檔案：graphen_bringup/config/real_initial_positions.yaml。
+#
+# base_height：MuJoCo 浮動基座的初始高度（m，MujocoSystem 的 initial_base_height）。
+# 必須和下面的姿態對應：腳底最低點離地約 5 mm。修改姿態（例如改成屈膝）後要重新計算，
+# 否則腳會懸空或陷進地面（吊掛時陷進地面會讓 roll 關節持續震盪）。
+# 沿用 FullBodyT70 匯出 MJCF 的基座高度。TODO(verify-on-hw): 未以本姿態重新計算（fb70 的 mesh 在 Orin 上）
+base_height: 1.07
+
+initial_positions:
+  # Left Arm（手臂下垂，與 rl_flat 的 default_joint_pos 相同）
+  L_SHOULDER_P: 0.0
+  L_SHOULDER_R: -1.3
+  L_SHOULDER_Y: 0.0
+  L_ELBOW_Y: -0.3
+  L_WRIST_P: 0.0
+  L_WRIST_Y: 0.0
+  L_WRIST_R: 0.0
+  # Right Arm
+  R_SHOULDER_P: 0.0
+  R_SHOULDER_R: 1.3
+  R_SHOULDER_Y: 0.0
+  R_ELBOW_Y: 0.3
+  R_WRIST_P: 0.0
+  R_WRIST_Y: 0.0
+  R_WRIST_R: 0.0
+  # Waist
+  WAIST_Y: 0.0
+  WAIST_R: 0.0
+  WAIST_P: 0.0
+  # Head
+  NECK_Y: 0.0
+  NECK_P: 0.0
+  NECK_R: 0.0
+  # Left Leg（直膝；改成屈膝時 base_height 要重新計算）
+  L_HIP_P: 0.0
+  L_HIP_R: 0.0
+  L_HIP_Y: 0.0
+  L_KNEE_P: 0.0
+  L_ANKLE_P: 0.0
+  L_ANKLE_R: 0.0
+  # Right Leg
+  R_HIP_P: 0.0
+  R_HIP_R: 0.0
+  R_HIP_Y: 0.0
+  R_KNEE_P: 0.0
+  R_ANKLE_P: 0.0
+  R_ANKLE_R: 0.0

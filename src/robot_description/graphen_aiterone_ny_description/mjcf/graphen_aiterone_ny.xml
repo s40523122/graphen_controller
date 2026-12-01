@@ -616,19 +616,19 @@
     </body>
   </worldbody>
   <actuator>
-    <general name="WAIST_Y" joint="WAIST_Y" forcerange="-63 63" biastype="affine" gainprm="19816.3" biasprm="0 -19816.3 -630.771" />
-    <general name="WAIST_R" joint="WAIST_R" forcerange="-63 63" biastype="affine" gainprm="28005.5" biasprm="0 -28005.5 -891.442" />
-    <general name="WAIST_P" joint="WAIST_P" forcerange="-63 63" biastype="affine" gainprm="8739.01" biasprm="0 -8739.01 -278.171" />
-    <general name="L_SHOULDER_P" joint="L_SHOULDER_P" forcerange="-63 63" biastype="affine" gainprm="645.407" biasprm="0 -645.407 -20.5439" />
-    <general name="L_SHOULDER_R" joint="L_SHOULDER_R" forcerange="-63 63" biastype="affine" gainprm="5568.91" biasprm="0 -5568.91 -177.264" />
-    <general name="L_SHOULDER_Y" joint="L_SHOULDER_Y" forcerange="-42 42" biastype="affine" gainprm="428.933" biasprm="0 -428.933 -13.6534" />
+    <general name="WAIST_Y" joint="WAIST_Y" forcerange="-63 63" biastype="affine" gainprm="5495.29" biasprm="0 -5495.29 -174.92" />
+    <general name="WAIST_R" joint="WAIST_R" forcerange="-63 63" biastype="affine" gainprm="9951.58" biasprm="0 -9951.58 -316.769" />
+    <general name="WAIST_P" joint="WAIST_P" forcerange="-63 63" biastype="affine" gainprm="5454.64" biasprm="0 -5454.64 -173.627" />
+    <general name="L_SHOULDER_P" joint="L_SHOULDER_P" forcerange="-63 63" biastype="affine" gainprm="5131.28" biasprm="0 -5131.28 -163.334" />
+    <general name="L_SHOULDER_R" joint="L_SHOULDER_R" forcerange="-63 63" biastype="affine" gainprm="5345.4" biasprm="0 -5345.4 -170.149" />
+    <general name="L_SHOULDER_Y" joint="L_SHOULDER_Y" forcerange="-42 42" biastype="affine" gainprm="538.859" biasprm="0 -538.859 -17.1524" />
     <general name="L_ELBOW_Y" joint="L_ELBOW_Y" forcerange="-42 42" biastype="affine" gainprm="1537.94" biasprm="0 -1537.94 -48.9542" />
     <general name="L_WRIST_P" joint="L_WRIST_P" forcerange="-23 23" biastype="affine" gainprm="179.519" biasprm="0 -179.519 -5.71427" />
     <general name="L_WRIST_Y" joint="L_WRIST_Y" forcerange="-8.3 8.3" biastype="affine" gainprm="257.758" biasprm="0 -257.758 -8.20469" />
     <general name="L_WRIST_R" joint="L_WRIST_R" forcerange="-8.3 8.3" biastype="affine" gainprm="206.136" biasprm="0 -206.136 -6.56152" />
-    <general name="R_SHOULDER_P" joint="R_SHOULDER_P" forcerange="-63 63" biastype="affine" gainprm="645.086" biasprm="0 -645.086 -20.5337" />
-    <general name="R_SHOULDER_R" joint="R_SHOULDER_R" forcerange="-63 63" biastype="affine" gainprm="5565.4" biasprm="0 -5565.4 -177.152" />
-    <general name="R_SHOULDER_Y" joint="R_SHOULDER_Y" forcerange="-42 42" biastype="affine" gainprm="428.612" biasprm="0 -428.612 -13.6431" />
+    <general name="R_SHOULDER_P" joint="R_SHOULDER_P" forcerange="-63 63" biastype="affine" gainprm="5125" biasprm="0 -5125 -163.134" />
+    <general name="R_SHOULDER_R" joint="R_SHOULDER_R" forcerange="-63 63" biastype="affine" gainprm="5338.18" biasprm="0 -5338.18 -169.92" />
+    <general name="R_SHOULDER_Y" joint="R_SHOULDER_Y" forcerange="-42 42" biastype="affine" gainprm="540.862" biasprm="0 -540.862 -17.2162" />
     <general name="R_ELBOW_Y" joint="R_ELBOW_Y" forcerange="-42 42" biastype="affine" gainprm="1536.43" biasprm="0 -1536.43 -48.9061" />
     <general name="R_WRIST_P" joint="R_WRIST_P" forcerange="-23 23" biastype="affine" gainprm="179.193" biasprm="0 -179.193 -5.70387" />
     <general name="R_WRIST_Y" joint="R_WRIST_Y" forcerange="-8.3 8.3" biastype="affine" gainprm="258.051" biasprm="0 -258.051 -8.21401" />
@@ -655,6 +655,6 @@
     <accelerometer name="imu_acc" site="imu" />
   </sensor>
   <keyframe>
-    <key name="home" qpos="0 0 0.899 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
+    <key name="home" qpos="0 0 0.899 1 0 0 0 0 0 0 0 -1.3 0 -0.3 0 0 0 0 1.3 0 0.3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
   </keyframe>
 </mujoco>

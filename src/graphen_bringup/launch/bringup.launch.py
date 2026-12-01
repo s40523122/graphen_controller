@@ -57,6 +57,8 @@ def generate_launch_description():
     can_config_file = LaunchConfiguration('can_config_path')
     # 由 resolve_mujoco_model 依 robot 設定
     mujoco_missing_joints = LaunchConfiguration('mujoco_missing_joints')
+    # 由 resolve_initial_pose 依 robot 設定（模型套件的 config/initial_positions.yaml）
+    initial_positions_file = LaunchConfiguration('initial_positions_file')
     mujoco_initial_base_height = LaunchConfiguration('mujoco_initial_base_height')
 
     declare_args = [
@@ -160,28 +162,46 @@ def generate_launch_description():
     # URDF 本體由 ti5_170a_graphen.urdf.xacro 依 robot 選擇。只在需要時查詢模型套件
     #   mjcf：MJCF 相對路徑，None 時依 mujoco_fixed_base 選 mjcf/t170_fixed.xml / t170_free.xml
     #   servo：True 為位置伺服（mujoco / mujoco_pd 都可用），False 為力矩馬達（只能 mujoco_pd）
-    #   missing_joints / base_height：MujocoSystem 的設定；初始高度為直膝（ros2_control 的初始姿態，
-    #   所有關節 0）下腳底最低點 + 5 mm。以屈膝的訓練姿態計算會讓直膝的腳踩進地面，
-    #   吊掛時每一步重設基座、接觸力持續灌入能量，全身的 roll 關節會來回震盪
+    #   missing_joints：MujocoSystem 的設定
     #   arm_ik：arm_ik_config:=auto 時是否使用模型套件的 config/arm_ik.yaml（graphen_arm_ik）
     #   can_config：hardware:=real / real_pd 的 CAN 配線，模型套件內的相對路徑；None 為 graphen_bringup 的
     #   config/can_driver_config.json。配線屬於機台，只有自己接線方式的機台才在模型套件提供
-    Robot = namedtuple('Robot', 'package mjcf servo missing_joints base_height arm_ik can_config',
+    # 初始姿態與 MuJoCo 基座的初始高度屬於模型，在模型套件的 config/initial_positions.yaml（見 resolve_initial_pose）
+    Robot = namedtuple('Robot', 'package mjcf servo missing_joints arm_ik can_config',
                        defaults=(None,))
     robots = {
-        # 直膝下腳底最低點為 0.9954 m，留 5 mm。MJCF 的 keyframe 用 0.985（屈膝的訓練姿態），兩者不同
-        'ti5_t170': Robot('ti5_t170_description', 'mjcf/ti5_t170.xml', False, 'error', '1.000', True),
-        # ti5_170a_graphen/scripts/make_mjcf.py 印出的高度（直膝下腳底最低點 + 5 mm），重新產生 MJCF 後同步
-        'ti5_170a': Robot('ti5_170a_graphen', 'mjcf/ti5_170a.xml', False, 'error', '0.899', True),
+        'ti5_t170': Robot('ti5_t170_description', 'mjcf/ti5_t170.xml', False, 'error', True),
+        'ti5_170a': Robot('ti5_170a_graphen', 'mjcf/ti5_170a.xml', False, 'error', True),
         # TODO(verify-on-hw): fb70 的 MJCF mesh 指向 Orin 的 /devtest，開發機無法載入；
         # 在 Orin 上以 arm_ik_check 驗證 arm_ik.yaml 之後再改成 True
-        'fb70': Robot('fb70_description', None, True, 'error', '1.07', False),
-        # graphen_aiterone_ny_description/scripts/make_mjcf.py 印出的高度（直膝下腳底最低點 + 5 mm），重新產生 MJCF 後同步
+        'fb70': Robot('fb70_description', None, True, 'error', False),
         # TODO(verify-on-hw): NY 的 CAN 配線（can0–can5，每條腿 / 手臂一條通道）沿用 NY 工作區的設定
         # 位置伺服的增益由 make_mjcf.py 依頻寬計算（--servo-bandwidth / --servo-damping-ratio）
         'aiterone_ny': Robot('graphen_aiterone_ny_description', 'mjcf/graphen_aiterone_ny.xml', True,
-                             'error', '0.899', True, 'config/can_driver_config.json'),
+                             'error', True, 'config/can_driver_config.json'),
     }
+
+    # 初始姿態（mock 與 MuJoCo 的 ros2_control 初始值）與 MuJoCo 浮動基座的初始高度，
+    # 取自模型套件的 config/initial_positions.yaml（initial_positions、base_height）。
+    # 兩者放在同一份檔案：高度依姿態計算（腳底離地約 5 mm），改了姿態就要一起改高度
+    def resolve_initial_pose(context):
+        model = robots[robot.perform(context)]
+        path = os.path.join(
+            get_package_share_directory(model.package), 'config', 'initial_positions.yaml')
+        if not os.path.isfile(path):
+            raise RuntimeError(f'robot:={robot.perform(context)}: initial pose file not found: {path}')
+        with open(path) as stream:
+            content = yaml.safe_load(stream) or {}
+        height = content.get('base_height')
+        if not isinstance(content.get('initial_positions'), dict):
+            raise RuntimeError(f'{path}: missing the initial_positions mapping')
+        if not isinstance(height, (int, float)) or isinstance(height, bool) or not height > 0.0:
+            raise RuntimeError(f'{path}: base_height must be a positive number (m), got {height!r}')
+        return [LogInfo(msg=f'initial pose: {path} (base_height {height:g} m)'),
+                SetLaunchConfiguration('initial_positions_file', path),
+                SetLaunchConfiguration('mujoco_initial_base_height', str(height))]
+
+    set_initial_pose = OpaqueFunction(function=resolve_initial_pose)
 
     def resolve_can_config(context):
         model = robots[robot.perform(context)]
@@ -231,8 +251,7 @@ def generate_launch_description():
 
     def resolve_mujoco_model(context):
         model = robots[robot.perform(context)]
-        actions = [SetLaunchConfiguration('mujoco_missing_joints', model.missing_joints),
-                   SetLaunchConfiguration('mujoco_initial_base_height', model.base_height)]
+        actions = [SetLaunchConfiguration('mujoco_missing_joints', model.missing_joints)]
         if not is_mujoco(context):
             return actions
         if not model.servo and hardware.perform(context) != 'mujoco_pd':
@@ -287,6 +306,7 @@ def generate_launch_description():
         ' robot:=', robot,
         ' hardware:=', hardware,
         ' can_config_path:=', can_config_file,
+        ' initial_positions_file:=', initial_positions_file,
         ' real_initial_positions_file:=', real_initial_positions_file,
         ' hw_read_timeout_ms:=', hw_read_timeout_ms,
         ' max_command_velocity:=', max_command_velocity,
@@ -470,6 +490,7 @@ def generate_launch_description():
     return LaunchDescription(declare_args + [
         set_mujoco_model,  # 必須在使用 robot_description 的 node 之前
         node_mujoco_viewer,  # 使用 set_mujoco_model 決定的 mujoco_model
+        set_initial_pose,  # 同樣必須在使用 robot_description 的 node 之前
         set_can_config,
         set_hw_read_timeout,
         node_robot_state_publisher,

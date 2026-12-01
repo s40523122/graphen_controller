@@ -35,7 +35,7 @@ xacro 展開 → 調整 URDF → MuJoCo 的 compile（URDF → MJCF）→ 補上
   python3 scripts/make_mjcf.py --hand-mesh-type original            # 直接引用 dexterous_hand_description 的原始網格
   python3 scripts/make_mjcf.py --hand-mesh-dir /path/to/hand_hulls   # 凸包產生到指定位置（絕對路徑）
   python3 scripts/make_mjcf.py --visual-mesh hull                     # 外觀也用凸包（較快、較粗糙）
-執行後把印出的基座高度填到 graphen_bringup/launch/bringup.launch.py 的 robots['aiterone_ny'].base_height。
+執行後把印出的基座高度填到 config/initial_positions.yaml 的 base_height（graphen_bringup 依 robot:= 讀取）。
 """
 import argparse
 import ctypes
@@ -501,6 +501,7 @@ def main():
     output.write_text(header + ET.tostring(root, encoding='unicode') + '\n', encoding='utf-8')
     print(f'wrote {output} ({len(joints_in_order)} joints, base height {base_height:g} m, '
           f'servo {args.servo_bandwidth:g} Hz / zeta {args.servo_damping_ratio:g})')
+    print(f'set base_height: {base_height:g} in {args.initial_positions}')
     for name, inertia_ii in zip(joints_in_order, inertia):
         print(f'  {name:16s} I {inertia_ii:8.4f}  kp {inertia_ii * omega ** 2:9.2f}  '
               f'kv {2.0 * args.servo_damping_ratio * inertia_ii * omega:7.2f}')

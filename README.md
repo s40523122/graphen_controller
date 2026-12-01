@@ -373,7 +373,7 @@ colcon build --symlink-install --packages-select graphen_mujoco   # 裝在其他
 | `fb70` | `ti5_170a_graphen` 的 `robot.urdf.xacro` | `fb70_description/mjcf/t170_{free,fixed}.xml`（FullBodyT70 匯出，wtz 的訓練模型） | 全部 | mesh 指向 Orin 上的 `/devtest/FullBodyT70/...`，只能在 Orin 上載入 |
 | `aiterone_ny` | `graphen_aiterone_ny_description`（+ 靈巧手） | `graphen_aiterone_ny_description/mjcf/graphen_aiterone_ny.xml`（由 URDF 產生，手固定、位置伺服） | 全部 | 外觀（group 2）為原始網格、碰撞（group 3，viewer 按 `3` 顯示）為凸包，靈巧手的外觀也是凸包；`mujoco` 的伺服增益依頻寬計算（預設 10 Hz、阻尼比 1），近似實機位置模式（驅動器三環）、尚未以實機校正；`mujoco_pd` 時自動改成力矩馬達；初始基座高度 0.899 m |
 
-policy 只在自己的訓練模型上才站得穩，模型與 policy 要對應（`rl_flat` / `tc_flat_policy*` 的訓練模型 t170a 已移出工作區，目前沒有對應的模擬模型）。各模型的浮動基座初始高度不同（直膝下腳底離地 5 mm），由 launch 依 `robot` 帶入 MujocoSystem 的 `initial_base_height`。
+policy 只在自己的訓練模型上才站得穩，模型與 policy 要對應（`rl_flat` / `tc_flat_policy*` 的訓練模型 t170a 已移出工作區，目前沒有對應的模擬模型）。各模型的初始姿態與浮動基座初始高度（直膝下腳底離地 5 mm）都在模型套件的 `config/initial_positions.yaml`（`initial_positions` 與 `base_height`；mock 也用同一份姿態），由 launch 依 `robot` 帶入 ros2_control 的初始值與 MujocoSystem 的 `initial_base_height`。修改姿態後要一起重新計算高度。
 
 `mujoco_fixed_base:=true`（預設）時基座固定在空中，相當於吊掛：fb70 改用 `t170_fixed.xml`，ti5_170a / ti5_t170 每步把基座重設回初始位姿。`false` 時為自由站立。
 
@@ -450,9 +450,9 @@ ros2 topic pub -r 20 /switch_group_controller/cmd_vel geometry_msgs/msg/Twist "{
   - `rl_walk`：`T170VelocityPolicy` + `policy/wtz_policy.onnx`，用 fb70 訓練。實測（fb70、position、自由站立）：能穩定站立；vx=0.5 時實際約 0.23 m/s，這是 policy 本身的表現（直接跑 `play_mujoco.py` 也約 0.25 m/s）。
   - `tc_new_nowave_land_2`：`Ti5FlatPolicy` + `policy/tc_new_nowave_land_2.onnx`，PD 增益為 t170a 參數表的值（由原本本機 `controllers.yaml` 的 `rl_flat` 搬過來）。
   - `rl_flat`：`Ti5FlatPolicy` + `policy/tc_flat_policy.onnx`，用 t170a 訓練（t170a 模型已移出工作區）。當時的實測（t170a、`mujoco_pd`、自由站立、WSL）：能穩定站立（傾斜約 2.5°）；vx=0.5 時能邁步、不會倒下。關節順序與 obs 組法是推斷的，**仍待訓練端確認**。
-- ti5_170a 的 MJCF 由 URDF 產生，URDF 或 mesh 更新後重新產生，並把印出的基座高度同步到 `bringup.launch.py` 的 `robots['ti5_170a']`：
+- ti5_170a 的 MJCF 由 URDF 產生，URDF 或 mesh 更新後重新產生，並把印出的基座高度同步到該套件 `config/initial_positions.yaml` 的 `base_height`：
   `python3 src/robot_description/ti5_170a_graphen/scripts/make_mjcf.py`
-- aiterone_ny 的 MJCF 同樣由 URDF 產生（手部碰撞凸包產生在該套件的 `meshes/hulls/dexterous_hand/`），基座高度同步到 `robots['aiterone_ny']`；本體 mesh 更新時先跑同目錄的 `make_hulls.py`：
+- aiterone_ny 的 MJCF 同樣由 URDF 產生（手部碰撞凸包產生在該套件的 `meshes/hulls/dexterous_hand/`），home keyframe 與伺服增益依該套件 `config/initial_positions.yaml` 的姿態計算，印出的基座高度同步到同一份檔案的 `base_height`；本體 mesh 更新時先跑同目錄的 `make_hulls.py`：
   `python3 src/robot_description/graphen_aiterone_ny_description/scripts/make_mjcf.py`
   外觀與碰撞是兩組 geom：class `visual`（group 2，只顯示、不碰撞、不算質量，本體用原始 STL）與 class `collision`（group 3，URDF collision 的凸包，viewer 預設隱藏）。`--visual-mesh hull` 時外觀也用凸包（載入約 0.14 s，原始網格約 0.46 s）；靈巧手的外觀一律沿用碰撞網格（要原始外觀用 `--hand-mesh-type original`，MJCF 會改用絕對路徑）。
   致動器是位置伺服：`kp = I·ω²`、`kv = 2ζ·I·ω`，`I` 為 home 姿態下質量矩陣的對角項（含 armature），`ω = 2π·--servo-bandwidth`（預設 10 Hz），`ζ` 為 `--servo-damping-ratio`（預設 1）；腳本會列出各關節的 I / kp / kv。頻寬越高越硬，但 kp 是顯式積分，`ω·timestep` 超過約 0.5（約 16 Hz）就容易不穩。有實機位置模式的階躍響應後，以它校正頻寬與阻尼比

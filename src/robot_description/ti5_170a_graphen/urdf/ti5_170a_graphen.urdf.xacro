@@ -5,6 +5,8 @@
        mujoco_pd（MuJoCo 力矩致動器，配合 graphen_control/PdController）、real（ti5_hardware/Ti5Hardware，CAN 實機，位置模式）、
        real_pd（Ti5Hardware 電流模式，配合 PdController） -->
   <xacro:arg name="hardware" default="mock"/>
+  <!-- 初始姿態屬於模型：graphen_bringup 依 robot:= 傳入該模型套件的 config/initial_positions.yaml；
+       這個預設值只給直接執行 xacro 的工具使用 -->
   <xacro:arg name="initial_positions_file" default="$(find ti5_170a_graphen)/config/initial_positions.yaml"/>
   <!-- 實機本體參數（hardware:=real / real_pd 時必填，由 bringup launch 傳入） -->
   <xacro:arg name="can_config_path" default=""/>
@@ -21,7 +23,8 @@
   <!-- MujocoSystem 的 fixed_base（吊掛）與 missing_joints（error / virtual） -->
   <xacro:arg name="mujoco_fixed_base" default="false"/>
   <xacro:arg name="mujoco_missing_joints" default="error"/>
-  <!-- 浮動基座的初始高度（m），依模型而定（腳底貼地），由 bringup 依 robot 帶入 -->
+  <!-- 浮動基座的初始高度（m），依模型與初始姿態而定（腳底貼地）；bringup 帶入模型套件
+       config/initial_positions.yaml 的 base_height -->
   <xacro:arg name="mujoco_initial_base_height" default="1.07"/>
 
   <!-- 靈巧手：預設不啟用；啟用時 hardware:=real / real_pd 才用實機，其他都是 mock -->

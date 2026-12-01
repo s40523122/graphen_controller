@@ -19,7 +19,7 @@
 URDF 或 mesh 更新後重新執行（需要 source ROS 環境以展開 xacro；MuJoCo 依 MUJOCO_DIR，
 或 ~/.local、/opt 下的 mujoco-3.11.0，與 graphen_mujoco 相同）：
   python3 scripts/make_mjcf.py
-執行後把印出的基座高度同步到 graphen_bringup/launch/bringup.launch.py 的 robots['ti5_170a']。
+執行後把印出的基座高度同步到 config/initial_positions.yaml 的 base_height（graphen_bringup 依 robot:= 讀取）。
 """
 import math
 import os
@@ -254,6 +254,7 @@ def main():
               '不要手動修改 -->\n')
     OUTPUT.write_text(header + ET.tostring(root, encoding='unicode') + '\n', encoding='utf-8')
     print(f'wrote {OUTPUT} ({len(joints_in_order)} joints, base height {base_height:g} m)')
+    print(f'set base_height: {base_height:g} in {INITIAL_POSITIONS.relative_to(PKG)}')
 
 
 if __name__ == '__main__':
