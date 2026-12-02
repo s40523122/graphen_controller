@@ -108,11 +108,11 @@
 
   <!-- 3. 靈巧手 ros2_control（只在 use_hands:=true 時存在） -->
   <xacro:if value="$(arg use_hands)">
-    <xacro:include filename="$(find dexterous_hand_description)/urdf/ros2_control.xacro"/>
-    <xacro:right_hand_ros2_control use_fake_hardware="${'$(arg hardware)' not in ['real', 'real_pd']}"
-                                   serial_port="$(arg right_hand_port)" baudrate="$(arg hand_baudrate)"/>
-    <xacro:left_hand_ros2_control use_fake_hardware="${'$(arg hardware)' not in ['real', 'real_pd']}"
-                                  serial_port="$(arg left_hand_port)" baudrate="$(arg hand_baudrate)"/>
+    <xacro:include filename="$(find inspire_hands_rh5dg2_hardware)/urdf/inspire_hands_rh5dg2.ros2_control.xacro"/>
+    <xacro:inspire_hand_ros2_control side="right" use_mock="${'$(arg hardware)' not in ['real', 'real_pd']}"
+                                     serial_port="$(arg right_hand_port)" baudrate="$(arg hand_baudrate)"/>
+    <xacro:inspire_hand_ros2_control side="left" use_mock="${'$(arg hardware)' not in ['real', 'real_pd']}"
+                                     serial_port="$(arg left_hand_port)" baudrate="$(arg hand_baudrate)"/>
   </xacro:if>
 
   <!-- 4. IMU -->

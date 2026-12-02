@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>inspire_hands_rh5dg2_core</name>
+  <version>0.1.0</version>
+  <description>ROS-independent C++17 RS485 driver for the RH5DG2 dexterous hand (protocol, frame parsing, background polling).</description>
+  <maintainer email="riverji@graphen.ai">jin</maintainer>
+  <license>TODO: License declaration</license>
+
+  <buildtool_depend>cmake</buildtool_depend>
+
+  <test_depend>gtest</test_depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>

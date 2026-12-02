@@ -1,0 +1,134 @@
+<?xml version="1.0"?>
+<!-- RH5DG2 靈巧手的 ros2_control 描述（一次一隻手）。
+     關節與觸覺感測器的名稱與 dexterous_hand_description/urdf/ros2_control.xacro 相同，
+     手的 link / joint 模型仍由 dexterous_hand_description 提供。
+
+     hardware 參數（use_mock:=false 時才輸出）：
+       serial_port / hand_id / baudrate   RS485 連線（每隻手各自一個串口）
+       speed                              啟動時設定給 13 軸的速度
+       response_timeout_ms                等待單一回應的上限
+       tactile_every_n                    每幾圈讀一次觸覺（0 = 不讀）
+       min_cycle_ms                       背景輪詢的最短週期（0 = 依匯流排速度）
+       data_timeout_ms / error_on_timeout 狀態超過此時間未更新時警告；error_on_timeout 為 true 時 read() 回傳 ERROR
+       activate_timeout_ms                啟動時等待第一筆狀態的上限
+       command_deadband_raw               指令變化小於此原始值時不重送
+       max_jump_raw                       指令相對於量測值的最大差距（原始值），0 = 不限制
+     joint 參數（校正）：
+       hw_index                           在手的暫存器中的軸序號（0–12）
+       raw_0 / rad_0、raw_1 / rad_1      原始值與 rad 的兩個對應點（線性、夾在兩點之間）
+       raw_offset                         量測值的校正，讀取時加、寫入時減
+     sensor 參數：tactile_index（0–4 手指依暫存器順序、5–7 掌心） -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:macro name="inspire_hand_joint"
+               params="name use_mock hw_index raw_0 rad_0 raw_1 rad_1 raw_offset:=0">
+    <joint name="${name}">
+      <xacro:unless value="${use_mock}">
+        <param name="hw_index">${hw_index}</param>
+        <param name="raw_0">${raw_0}</param>
+        <param name="rad_0">${rad_0}</param>
+        <param name="raw_1">${raw_1}</param>
+        <param name="rad_1">${rad_1}</param>
+        <param name="raw_offset">${raw_offset}</param>
+      </xacro:unless>
+      <command_interface name="position"/>
+      <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+      <state_interface name="current"/>
+      <state_interface name="error"/>
+      <state_interface name="status"/>
+      <state_interface name="temperature"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:macro name="inspire_hand_tactile" params="name use_mock tactile_index">
+    <sensor name="${name}">
+      <xacro:unless value="${use_mock}">
+        <param name="tactile_index">${tactile_index}</param>
+      </xacro:unless>
+      <state_interface name="tactile_normal"/>
+      <state_interface name="tactile_tangent"/>
+      <state_interface name="tactile_direction"/>
+    </sensor>
+  </xacro:macro>
+
+  <!-- side：left / right。ros2_control 名稱為 ${prefix}${side}_hand_hardware -->
+  <xacro:macro name="inspire_hand_ros2_control"
+               params="side use_mock prefix:=''
+                       serial_port:=/dev/ttyUSB0 hand_id:=1 baudrate:=115200
+                       speed:=800 response_timeout_ms:=50 tactile_every_n:=10 min_cycle_ms:=0
+                       data_timeout_ms:=200 error_on_timeout:=false activate_timeout_ms:=1000
+                       command_deadband_raw:=10 max_jump_raw:=0">
+    <xacro:property name="p" value="${prefix}${side}_"/>
+
+    <ros2_control name="${p}hand_hardware" type="system">
+      <hardware>
+        <xacro:if value="${use_mock}">
+          <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:unless value="${use_mock}">
+          <plugin>inspire_hands_rh5dg2_hardware/InspireHandSystem</plugin>
+          <param name="serial_port">${serial_port}</param>
+          <param name="hand_id">${hand_id}</param>
+          <param name="baudrate">${baudrate}</param>
+          <param name="speed">${speed}</param>
+          <param name="response_timeout_ms">${response_timeout_ms}</param>
+          <param name="tactile_every_n">${tactile_every_n}</param>
+          <param name="min_cycle_ms">${min_cycle_ms}</param>
+          <param name="data_timeout_ms">${data_timeout_ms}</param>
+          <param name="error_on_timeout">${error_on_timeout}</param>
+          <param name="activate_timeout_ms">${activate_timeout_ms}</param>
+          <param name="command_deadband_raw">${command_deadband_raw}</param>
+          <!-- TODO(verify-on-hw): 上層 controller 已限速，預設不限制；實機確認合理的上限後再開啟 -->
+          <param name="max_jump_raw">${max_jump_raw}</param>
+        </xacro:unless>
+      </hardware>
+
+      <!-- 校正值沿用原 dexterous_hand_hardware 的換算表（左右手相同） -->
+      <!-- 拇指 -->
+      <xacro:inspire_hand_joint name="${p}thumb_yaw_joint" use_mock="${use_mock}"
+        hw_index="10" raw_0="650" rad_0="1.9198622" raw_1="1750" rad_1="0.0"/>
+      <!-- TODO(verify-on-hw): 原本只在讀取時 +40，現在讀寫對稱套用；送出同一個角度時實際位置會差 40 -->
+      <xacro:inspire_hand_joint name="${p}thumb_mcp_joint" use_mock="${use_mock}"
+        hw_index="11" raw_0="1300" rad_0="0.6108652" raw_1="1560" rad_1="0.0" raw_offset="40"/>
+      <xacro:inspire_hand_joint name="${p}thumb_dip_joint" use_mock="${use_mock}"
+        hw_index="12" raw_0="1500" rad_0="1.041888" raw_1="2040" rad_1="0.0"/>
+      <!-- 食指 -->
+      <xacro:inspire_hand_joint name="${p}index_yaw_joint" use_mock="${use_mock}"
+        hw_index="5" raw_0="150" rad_0="0.26118" raw_1="-150" rad_1="-0.26118"/>
+      <xacro:inspire_hand_joint name="${p}index_mcp_joint" use_mock="${use_mock}"
+        hw_index="4" raw_0="980" rad_0="1.3089969" raw_1="1650" rad_1="0.0"/>
+      <xacro:inspire_hand_joint name="${p}index_pip_joint" use_mock="${use_mock}"
+        hw_index="9" raw_0="1150" rad_0="1.4835299" raw_1="1900" rad_1="0.0"/>
+      <!-- 中指 -->
+      <xacro:inspire_hand_joint name="${p}middle_yaw_joint" use_mock="${use_mock}"
+        hw_index="3" raw_0="150" rad_0="0.26118" raw_1="-150" rad_1="-0.26118"/>
+      <xacro:inspire_hand_joint name="${p}middle_mcp_joint" use_mock="${use_mock}"
+        hw_index="2" raw_0="950" rad_0="1.3089969" raw_1="1650" rad_1="0.0"/>
+      <xacro:inspire_hand_joint name="${p}middle_pip_joint" use_mock="${use_mock}"
+        hw_index="8" raw_0="1150" rad_0="1.4835299" raw_1="1900" rad_1="0.0"/>
+      <!-- 無名指 -->
+      <xacro:inspire_hand_joint name="${p}ring_mcp_joint" use_mock="${use_mock}"
+        hw_index="1" raw_0="970" rad_0="1.3089969" raw_1="1650" rad_1="0.0"/>
+      <xacro:inspire_hand_joint name="${p}ring_pip_joint" use_mock="${use_mock}"
+        hw_index="7" raw_0="1150" rad_0="1.4835299" raw_1="1900" rad_1="0.0"/>
+      <!-- 小指 -->
+      <xacro:inspire_hand_joint name="${p}pinky_mcp_joint" use_mock="${use_mock}"
+        hw_index="0" raw_0="960" rad_0="1.3089969" raw_1="1650" rad_1="0.0"/>
+      <xacro:inspire_hand_joint name="${p}pinky_pip_joint" use_mock="${use_mock}"
+        hw_index="6" raw_0="1180" rad_0="1.4835299" raw_1="1900" rad_1="0.0"/>
+
+      <!-- 觸覺 -->
+      <xacro:inspire_hand_tactile name="${p}pinky_tactile" use_mock="${use_mock}" tactile_index="0"/>
+      <xacro:inspire_hand_tactile name="${p}ring_tactile" use_mock="${use_mock}" tactile_index="1"/>
+      <xacro:inspire_hand_tactile name="${p}middle_tactile" use_mock="${use_mock}" tactile_index="2"/>
+      <xacro:inspire_hand_tactile name="${p}index_tactile" use_mock="${use_mock}" tactile_index="3"/>
+      <xacro:inspire_hand_tactile name="${p}thumb_tactile" use_mock="${use_mock}" tactile_index="4"/>
+      <xacro:inspire_hand_tactile name="${p}palm_tactile_right" use_mock="${use_mock}" tactile_index="5"/>
+      <xacro:inspire_hand_tactile name="${p}palm_tactile_middle" use_mock="${use_mock}" tactile_index="6"/>
+      <xacro:inspire_hand_tactile name="${p}palm_tactile_left" use_mock="${use_mock}" tactile_index="7"/>
+    </ros2_control>
+  </xacro:macro>
+
+</robot>

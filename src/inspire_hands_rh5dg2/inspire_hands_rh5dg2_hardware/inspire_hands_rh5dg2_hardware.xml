@@ -1,0 +1,11 @@
+<library path="inspire_hands_rh5dg2_hardware">
+  <class
+    name="inspire_hands_rh5dg2_hardware/InspireHandSystem"
+    type="inspire_hands_rh5dg2_hardware::InspireHandSystem"
+    base_class_type="hardware_interface::SystemInterface">
+    <description>
+      RH5DG2 dexterous hand over RS485 (13 position-controlled joints + 8 tactile areas);
+      serial I/O runs in a background thread.
+    </description>
+  </class>
+</library>

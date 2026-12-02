@@ -32,8 +32,11 @@ graph LR
     desc[ti5_170a_graphen<br/>URDF + ros2_control xacro]
     ti5hw[ti5_hardware<br/>CAN system plugin]
     can[can_driver<br/>SocketCAN lib]
-    handdesc[dexterous_hand_description<br/>手部 ros2_control xacro]
-    handhw[dexterous_hand_hardware<br/>RS485 system plugin]
+    handdesc[dexterous_hand_description<br/>手部 link / mesh]
+  end
+  subgraph 靈巧手驅動
+    handcore[inspire_hands_rh5dg2_core<br/>純 C++，無 ROS]
+    handhw[inspire_hands_rh5dg2_hardware<br/>RS485 system plugin + xacro]
   end
   subgraph IMU 驅動
     imucore[imu16460_core<br/>純 C++，無 ROS]
@@ -63,9 +66,10 @@ graph LR
   imuhw -->|build| imucore
   desc -.->|xacro include| imuhw
   desc -.->|xacro include| handdesc
+  desc -.->|xacro include| handhw
+  handhw -->|build| handcore
   desc -.->|exec| ti5hw
   ti5hw -->|build| can
-  handdesc -.->|exec| handhw
   bt -.->|runtime 載入| btnodes
   vision -.->|topic /face_tracker/target| bt
 ```
@@ -88,7 +92,7 @@ graph LR
 | header 路徑 | `include/<pkg>/<file>.hpp` | `graphen_controllers/switch_group_controller.hpp` |
 | include guard | `<PKG>__<FILE>_HPP_` | `GRAPHEN_CONTROLLERS__SUB_GROUP_CONTROLLER_HPP_` |
 
-例外：IMU 驅動是可重用的裝置驅動，不綁定 graphen，使用自己的名稱（套件 `imu16460_core` / `imu16460_hardware`，namespace `imu16460` / `imu16460_hardware`，plugin `imu16460_hardware/Imu16460SensorInterface`），見 D11。
+例外：IMU 驅動是可重用的裝置驅動，不綁定 graphen，使用自己的名稱（套件 `imu16460_core` / `imu16460_hardware`，namespace `imu16460` / `imu16460_hardware`，plugin `imu16460_hardware/Imu16460SensorInterface`），見 D11。靈巧手驅動同理（套件 `inspire_hands_rh5dg2_core` / `inspire_hands_rh5dg2_hardware`，namespace `inspire_hands_rh5dg2` / `inspire_hands_rh5dg2_hardware`，plugin `inspire_hands_rh5dg2_hardware/InspireHandSystem`），見 D52。
 
 ---
 
@@ -115,7 +119,7 @@ graph LR
 - 本體 `UpperBody` 有 32 個 joint（雙臂、腰、頭、雙腿），每個 joint 為 position 指令；狀態為 position、velocity，以及自訂的 `current`（濾波電流）、`error_code`（馬達錯誤碼）。自訂介面不在 `/joint_states`（只有 position / velocity / effort），要從 `/dynamic_joint_states` 或 `~/states` 觀察；mock 中兩者沒有資料（NaN）。32 個 joint 都由 `switch_group_controller` 經 6 個子群組 controller（左臂 7、右臂 7、腰 3、頭 3、左腿 6、右腿 6）驅動，子群組的 type 依控制方式由 `hardware/position_common.yaml` / `hardware/pd_common.yaml` 決定：`hardware:=mujoco_pd` / `real_pd` 為 `PdController`（§2.3，接線共用 `hardware/pd_common.yaml`），其他為 `PositionController`。`real_pd` 時 joint 的 command 為 effort，另有由回饋電流估計的 `effort` state。
 - 本體的 hardware component 由 launch 參數 `hardware` 決定：`mock` 為 `mock_components/GenericSystem`，`mujoco` / `mujoco_pd` 為 `graphen_mujoco/MujocoSystem`（§2.10），`real` / `real_pd` 為 `ti5_hardware/Ti5Hardware`（CAN；`real` 為位置模式，`real_pd` 為電流模式，模式由 URDF 的 command interface 決定，見 [TI5_CAN_TORQUE.md](TI5_CAN_TORQUE.md)）。實機，參數來自 [can_driver_config.json](../src/graphen_bringup/config/can_driver_config.json) 與 [real_initial_positions.yaml](../src/graphen_bringup/config/real_initial_positions.yaml)。URDF 中沒有 CAN 馬達的 joint（未列在 CAN 設定，或通道 `"enable": false`）由 `Ti5Hardware` 當成虛擬 joint（D50）。
 - 本體的 URDF（幾何、慣量、軸向、極限）由 launch 參數 `robot` 決定：`ti5_t170` 引用 `ti5_t170_description` 的 T170-V2.1-A0（與 ti5_t170 MJCF 同一份 CAD）並以 `dexterous_hand_description` 掛上雙手；`ti5_170a` 與 `fb70`（沒有自己的 URDF）用 `ti5_170a_graphen` 的 `robot.urdf.xacro`。三者 32 個本體 joint 名稱相同，ros2_control 區塊共用。`robot` 預設 `ti5_170a`（一直以來實機用的 URDF），所有 hardware 相同。
-- `use_hands:=true` 時另外加入左右手兩個 system（各 13 個 joint，`hardware:=real` / `real_pd` 時用實機，其他為 mock），並由 launch 把手部子群組 `left/right_hand_group_controller`（`PositionController`）併入 `switch_group_controller`（32 + 26 軸，D51）。
+- `use_hands:=true` 時另外加入左右手兩個 system（各 13 個 joint + 8 個觸覺區域，`hardware:=real` / `real_pd` 時用實機 `inspire_hands_rh5dg2_hardware/InspireHandSystem`，其他為 mock；ros2_control xacro 在 `inspire_hands_rh5dg2_hardware/urdf/`，手的模型仍來自 `dexterous_hand_description`，D52），並由 launch 把手部子群組 `left/right_hand_group_controller`（`PositionController`）併入 `switch_group_controller`（32 + 26 軸，D51）。
 - joint 分組（left_arm、right_arm、left_hand、right_hand、waist、head）定義在 [ti5_170a_graphen.srdf](../src/robot_description/ti5_170a_graphen/config/ti5_170a_graphen.srdf)，只作為子群組劃分的參考，程式不讀取。
 
 上圖是預設的 mock IMU（`use_mock_imu:=true`）。實機 IMU（`use_mock_imu:=false`）時：
@@ -1070,6 +1074,7 @@ Sequence
 | D49 | 輸入來自 ROS topic、需要自己建立 rclcpp node 的 locomotion plugin 放在 `graphen_ros_bridge`（第一個是 `JointTrajectoryFollower`），不放進 `graphen_locomotion`；取樣等與傳輸無關的邏輯放在 header-only 的 `trajectory_sampler.hpp` | `graphen_locomotion` 的介面與內建 plugin 不依賴 rclcpp，外部（非 ROS）演算法與離線工具（`choreo_check`、影子試播）只需要它；plugin 自己開 node 會讓這個邊界失效。代價：這類 plugin 有自己的 executor thread，輸入不經過 `RobotState`，也不能在沒有 rclcpp 的環境中載入。之後若改成由 controller 統一訂閱、經 `RobotState` 交給 plugin（同 `pose_targets`），取樣層可以沿用 |
 | D50 | `Ti5Hardware` 把 URDF 中沒有 CAN 馬達的 joint（未列在 CAN 設定，或所屬通道 `"enable": false`，`can_driver::loadJointMapFromConfig` 略過停用的通道）當成虛擬 joint：介面與實體 joint 相同，position 模式狀態直接等於命令，effort 模式保持在起點，速度 / 電流 / 錯誤碼為 0，不送 CAN 指令；起點取 `real_initial_positions` 的值（沒有則為 0）。虛擬 joint 不列入實體 joint 的陣列，非有限命令只保留上一筆、不觸發實體馬達的停機，effort 模式切換到電流模式也只看實體 joint | 實機拆下部分肢體（NY 拆下雙腳）時，上層（32 軸的子群組、`switch_group_controller`、各模式的 `max_steps`、`/joint_states`）不用另外維護一份設定，各播放模式照常可用。以前沒有對應的 joint 只是略過、不匯出介面，上層 controller 會啟動失敗。代價：拆下的肢體在 `/joint_states` 看起來仍在動，且不再因 CAN 設定漏列 joint 而報錯，要從 log 的 WARN（列出虛擬 joint）確認 |
 | D51 | `use_hands:=true` 時，launch 依 `config/hands.yaml` 產生疊加檔（放在所有參數檔最後）：手部子群組的定義原樣帶入，`switch_group_controller` 的接線清單（command / state / target_state / velocity_state / sample_period）依子群組的 `input_interfaces` 加在本體之後，依軸數排列的已知參數（`planner_max_steps`、`choreo.max_steps`、`bvh.max_steps` / `approach_max_steps`、各模式的 `max_steps`、`JointTrajectoryFollower` 模式的 `kp` / `kd`）補上手的值；原本的長度不等於本體軸數時 launch 失敗。spawner 串接改在 `OpaqueFunction` 中依 `use_hands` 組合 | 手要和本體共用模式與切換規則（`trajectory` 同時控制手指、stop / hold 也停住手），而 controller 與 plugin 都以名稱或 `joint_names` 運作，不需要改 C++。本機 `controllers.yaml` 不必維護 32 / 58 軸兩套。只補明確列出的參數名稱，不以「長度剛好 32」猜測。代價：policy 庫等執行時才載入的內容中的 `max_steps`（32 個）不會被補齊，開啟手時那些 policy 會載入失敗；情境的 `scenario_params` 在疊加檔之前，它覆寫的陣列也會被補齊 |
+| D52 | 靈巧手的 RS485 通訊放在 `inspire_hands_rh5dg2_core`（純 C++，不依賴 ROS）的 `HandDriver`：每隻手一條背景 thread 以請求-回應輪詢（有新指令才寫目標角度 → 讀狀態區塊 → 每 `tactile_every_n` 圈讀觸覺），回應驗證 checksum / ID / 指令 / 位址 / 長度；`InspireHandSystem` 的 `read()` / `write()` 只以 try_lock 交換最新狀態與指令。關節對應硬體軸與校正（兩點線性 + `raw_offset`，讀寫對稱）是 URDF 中每個 joint 的 `<param>`，依名稱對應。資料逾時只 throttle WARN（`error_on_timeout: true` 才回 ERROR）。取代原本的 `dexterous_hand_hardware`（保留未刪，不再引用） | 原 plugin 在控制迴圈中同步讀寫串口：115200 baud 下單手每週期約 27 ms，雙手依序執行超過 50 ms，手沒回應時每次等 200 ms，和本體同一個 controller_manager（100 Hz）而拖慢整台機器人。改成背景輪詢後控制迴圈不再碰 I/O；手部資料的更新率仍受鮑率限制（狀態約 40–60 Hz，左右手各自一條 thread 並行），控制迴圈拿到的是最近一次輪詢的結果。協議與 thread 交接可以用 pty 假手以 GoogleTest 驗證。代價：thumb_mcp 的偏移由「只在讀取套用」改為讀寫對稱，實機的實際位置會差 40 個原始值，待實機確認（`TODO(verify-on-hw)`） |
 
 ---
 

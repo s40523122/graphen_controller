@@ -20,6 +20,7 @@
   <exec_depend>ti5_t170_description</exec_depend>
   <exec_depend>graphen_aiterone_ny_description</exec_depend>
   <exec_depend>dexterous_hand_description</exec_depend>
+  <exec_depend>inspire_hands_rh5dg2_hardware</exec_depend>
   <exec_depend>imu16460_hardware</exec_depend>
   <exec_depend>ti5_hardware</exec_depend>
 

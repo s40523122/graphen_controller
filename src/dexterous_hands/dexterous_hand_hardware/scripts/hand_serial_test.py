@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 協議（幀格式、checksum、暫存器位址）需與 inspire_hands_rh5dg2_core/protocol.hpp 同步。
+# 不經 ROS 的通訊統計 / 單次讀寫可改用 C++ 的 inspire_hand_cli。
 import serial
 import struct
 import time
