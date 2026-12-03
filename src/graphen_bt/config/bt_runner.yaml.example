@@ -21,6 +21,10 @@ bt_runner:
     gp_enable_walk: false
     gp_enable_reciprocate: false
 
+    # vla.xml（VLA 串接）：true 時 pop_corn → trajectory（跟隨 VLA 的關節軌跡）；
+    # false 時 stop → home（剛啟動且為 false 時也會走到 home）
+    gp_enable_vla: false
+
     # face_track.xml（視覺跟隨：頭部轉向外部節點提供的人臉中心）。型別要和樹的 port 一致：
     # 小數的參數一律寫成 x.0。門檻都是正規化誤差（畫面中心 0、邊緣 1），不需要相機校正
     gp_enable_face_track: false

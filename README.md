@@ -297,6 +297,16 @@ ros2 param set /bt_runner gp_enable_walk false         # 回到往返（從 forw
 ros2 param set /bt_runner gp_enable_reciprocate false  # 兩個都 false：停止
 ```
 
+### VLA 串接
+
+`vla.xml` 以 `gp_enable_vla` 切換：true 時先切到 `pop_corn`、到位後切到 `trajectory`（跟隨 VLA 發布的關節軌跡）；false 時先切到 `stop` 再切到 `home`。每個 tick 都重新檢查參數，`pop_corn` 還沒到位就切回 false 時會立即改走 `stop` → `home`。剛啟動時為 false，機器人會走到 `home`。
+
+```bash
+ros2 launch graphen_bt bt.launch.py \
+  tree_file:=$(ros2 pkg prefix graphen_bt)/share/graphen_bt/trees/vla.xml
+ros2 param set /bt_runner gp_enable_vla true    # 也可以用 rqt_reconfigure 切換
+```
+
 ### 視覺跟隨（頭部轉向人臉）
 
 外部的人臉偵測節點把人臉中心發布成 `geometry_msgs/PointStamped`（`point.x` / `point.y` 為像素，原點在左上角；預設 topic `/face_tracker/target`，以 `gp_face_topic` 修改）。相機要裝在頭上，不需要校正。`face_track.xml` 依誤差以低頻送出頭部的速度命令（快 / 慢 / 停），人臉遺失時立即停止，超過 `gp_face_lost_hold` 秒回到正前方（系統模式 `head_center`）。設計見 [ARCHITECTURE §3.5](docs/ARCHITECTURE.md#35-與控制層的連動) 與 D47。

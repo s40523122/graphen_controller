@@ -1,0 +1,74 @@
+<?xml version="1.0"?>
+<!--
+  VLA 串接：以 bt_runner 參數切換（rqt_reconfigure / ros2 param set 可在執行中切換）：
+    gp_enable_vla → {enable_vla}
+  {vla_state} 記錄 BT 目前的階段（entering_vla / vla / entering_home / home），未設定表示剛啟動。
+
+  VlaOn   分支：{enable_vla} 為 true 時，先切到 pop_corn 並等到姿態到位（wait_finished），
+                再切到 trajectory（JointTrajectoryFollower，跟隨 VLA 發布的關節軌跡）；已在 vla 時不再送出
+  VlaOff  分支：{enable_vla} 為 false 時，先切到 stop（停住 trajectory 的跟隨），再切到 home；
+                已在 home 時不再送出。剛啟動且為 false 時也會走這裡，機器人會走到 home
+
+  pop_corn / trajectory / stop / home 是系統模式（SwitchMode），名稱必須和 controllers.yaml 的 modes 一致。
+
+  使用 ReactiveFallback + ReactiveSequence：每個 tick 都重新檢查 {enable_vla}，
+  執行中（例如 pop_corn 還在走）切換參數時，正在執行的分支會被 halt，立即改走另一個分支。
+  （halt 只會 cancel goal，動作本身不會停下；另一個分支的第一步 stop / pop_corn 會取代它）
+  兩個分支各自以條件把關：已選定的分支失敗時，另一個分支的條件不成立，整棵樹回傳 FAILURE，
+  不會誤送另一組模式；下一個 tick 從失敗的步驟所屬分支重新開始。
+  每個分支開始時先把 {vla_state} 設成 entering_*：中途被切走後再切回來時，
+  不會被誤判為「已在 vla / home」而略過。
+-->
+<root main_tree_to_execute="BehaviorTree">
+    <!-- ////////// -->
+    <BehaviorTree ID="BehaviorTree">
+        <ReactiveFallback name="VlaSelect">
+            <ReactiveSequence name="VlaOn">
+                <Condition ID="IsOk" name="VlaEnabled" is_ok_val="{enable_vla}"/>
+                <Fallback>
+                    <BlackboardCheckString name="AlreadyVla" value_A="{vla_state}" value_B="vla" return_on_mismatch="FAILURE">
+                        <AlwaysSuccess/>
+                    </BlackboardCheckString>
+                    <Sequence name="EnterVla">
+                        <SetBlackboard output_key="vla_state" value="entering_vla"/>
+                        <!-- 到位才進 trajectory（已在 pop_corn 且已到位時 controller 直接回報完成） -->
+                        <Action ID="SwitchMode" name="PopCorn" mode="pop_corn" wait_finished="true"/>
+                        <Action ID="SwitchMode" name="Trajectory" mode="trajectory"/>
+                        <SetBlackboard output_key="vla_state" value="vla"/>
+                    </Sequence>
+                </Fallback>
+            </ReactiveSequence>
+            <ReactiveSequence name="VlaOff">
+                <Inverter>
+                    <Condition ID="IsOk" name="VlaEnabled" is_ok_val="{enable_vla}"/>
+                </Inverter>
+                <Fallback>
+                    <BlackboardCheckString name="AlreadyHome" value_A="{vla_state}" value_B="home" return_on_mismatch="FAILURE">
+                        <AlwaysSuccess/>
+                    </BlackboardCheckString>
+                    <Sequence name="EnterHome">
+                        <SetBlackboard output_key="vla_state" value="entering_home"/>
+                        <Action ID="SwitchMode" name="Stop" mode="stop"/>
+                        <Action ID="SwitchMode" name="Home" mode="home"/>
+                        <SetBlackboard output_key="vla_state" value="home"/>
+                    </Sequence>
+                </Fallback>
+            </ReactiveSequence>
+        </ReactiveFallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <TreeNodesModel>
+        <Condition ID="IsOk">
+            <input_port name="is_ok_val" type="bool"/>
+        </Condition>
+        <Action ID="SwitchMode">
+            <input_port name="action_name" type="std::string" default="/switch_group_controller/switch_mode">Action name</input_port>
+            <input_port name="mode" type="std::string">System mode to switch to</input_port>
+            <input_port name="timeout_ms" type="int" default="1000">Timeout for server discovery and the switch itself (including loading)</input_port>
+            <input_port name="wait_finished" type="bool" default="false">Return SUCCESS only after the motion has finished</input_port>
+            <input_port name="on_same" type="std::string" default="ignore">When this is already playing: ignore, restart or restart_if_finished</input_port>
+            <input_port name="finish_timeout_ms" type="int" default="0">With wait_finished: limit on waiting for the motion to finish, 0 = no limit</input_port>
+        </Action>
+    </TreeNodesModel>
+    <!-- ////////// -->
+</root>
