@@ -46,6 +46,8 @@ using locomotion::RobotState;
 //                    必須同時給或同時省略
 //   reversed_joints  （選填）來源端旋轉方向與本機相反的關節名稱（Context::joint_names 中的名稱）。
 //                    這些關節的位置、速度在收到訊息時取負號，之後的取樣與驗證都以本機的方向進行
+//   ignored_joints   （選填）忽略訊息中這些關節的命令（Context::joint_names 中的名稱，例如整個腰部）。
+//                    視同訊息裡沒有這些關節：不寫命令，維持目前位置與下游預設增益
 //
 // 只播放這個模式進入之後收到的訊息：進入模式時丟掉之前的軌跡。header.stamp 不使用，
 // 時間原點是 planner 第一次看到這筆軌跡的週期，之後以 update() 的 dt 累加（和 planner、sim time 一致）。
@@ -86,7 +88,11 @@ public:
     if (kp_.empty() != kd_.empty()) {
       throw std::invalid_argument("'kp' and 'kd' must both be set or both be omitted");
     }
-    reversed_ = read_reversed(context);
+    reversed_ = read_joint_set(context, "reversed_joints");
+    ignored_ = read_joint_set(context, "ignored_joints");
+    if (std::all_of(ignored_.begin(), ignored_.end(), [](bool ignored) {return ignored;})) {
+      throw std::invalid_argument("'ignored_joints' must leave at least one joint commandable");
+    }
 
     // 不套用程序的全域參數：ros2_control_node 的 __node 等 remap 會讓所有 node 同名
     static std::atomic<int> next_id{0};
@@ -218,21 +224,21 @@ private:
     return *values;
   }
 
-  // 依 Context::joint_names 順序回傳是否反向；名稱必須是受控關節，避免打錯字時靜默失效
-  static std::vector<bool> read_reversed(const Context & context) {
-    std::vector<bool> reversed(context.joint_names.size(), false);
-    const auto names = context.params.get_string_array("reversed_joints");
+  // 關節名稱清單 → 依 Context::joint_names 順序的旗標；名稱必須是受控關節，避免打錯字時靜默失效
+  static std::vector<bool> read_joint_set(const Context & context, const std::string & param) {
+    std::vector<bool> flags(context.joint_names.size(), false);
+    const auto names = context.params.get_string_array(param);
     if (!names) {
-      return reversed;
+      return flags;
     }
     for (const auto & name : *names) {
       const auto it = std::find(context.joint_names.begin(), context.joint_names.end(), name);
       if (it == context.joint_names.end()) {
-        throw std::invalid_argument("'reversed_joints' has an unknown joint: " + name);
+        throw std::invalid_argument("'" + param + "' has an unknown joint: " + name);
       }
-      reversed[static_cast<size_t>(it - context.joint_names.begin())] = true;
+      flags[static_cast<size_t>(it - context.joint_names.begin())] = true;
     }
-    return reversed;
+    return flags;
   }
 
   static double to_seconds(const builtin_interfaces::msg::Duration & duration) {
@@ -257,12 +263,20 @@ private:
     auto trajectory = std::make_shared<Trajectory>();
     trajectory->command_index.assign(message.joint_names.size(), -1);
     size_t matched = 0;
+    size_t ignored_by_config = 0;
     for (size_t joint = 0; joint < message.joint_names.size(); ++joint) {
       const auto it = std::find(joint_names_.begin(), joint_names_.end(), message.joint_names[joint]);
-      if (it != joint_names_.end()) {
-        trajectory->command_index[joint] = static_cast<int>(it - joint_names_.begin());
-        ++matched;
+      if (it == joint_names_.end()) {
+        continue;
       }
+      const auto index = static_cast<size_t>(it - joint_names_.begin());
+      if (ignored_[index]) {
+        // 設定為忽略：和不認得的關節一樣標為 -1，取樣、增益、驗證都略過
+        ++ignored_by_config;
+        continue;
+      }
+      trajectory->command_index[joint] = static_cast<int>(index);
+      ++matched;
     }
     trajectory->points.reserve(message.points.size());
     for (const auto & source : message.points) {
@@ -302,7 +316,8 @@ private:
       log(LogLevel::kInfo,
         "accepted JointTrajectory on " + topic_ + " (" + std::to_string(message.points.size()) +
         " points, " + std::to_string(matched) + " joints, ignored " +
-        std::to_string(message.joint_names.size() - matched) + ")");
+        std::to_string(message.joint_names.size() - matched) + " (" +
+        std::to_string(ignored_by_config) + " by ignored_joints))");
     }
   }
 
@@ -312,6 +327,7 @@ private:
   std::vector<double> kp_;
   std::vector<double> kd_;
   std::vector<bool> reversed_;   // 依 joint_names 順序
+  std::vector<bool> ignored_;    // 依 joint_names 順序
   double timeout_{0.5};
   std::chrono::duration<double> log_period_{1.0};
   locomotion::Logger log_;
