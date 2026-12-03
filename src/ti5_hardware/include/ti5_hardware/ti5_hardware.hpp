@@ -299,6 +299,10 @@ class Ti5Hardware : public hardware_interface::SystemInterface
         * @brief 連續「read() 因硬體讀取失敗而回 ERROR」的次數（用於 log：首錯詳細、其餘只計數、恢復時 WARN）
         */
         int consecutive_read_fail_cycles_{0};
+        /**
+        * @brief 位置模式輪流讀取速度 / 電流 / 錯誤碼的位置（0 .. 3N-1，見 readPositionMode()）
+        */
+        size_t aux_read_cursor_{0};
 };
 
 }  // namespace ti5_hardware

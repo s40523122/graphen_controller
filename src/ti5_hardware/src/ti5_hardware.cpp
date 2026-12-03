@@ -22,6 +22,10 @@ constexpr char kErrorCodeInterface[] = "error_code";
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // 進入電流模式後，馬達需要幾個週期才能穩定回應 0x41 GetFeedback；此期間跳過收取，不計入 missed_cycles_
 constexpr int kStartupGraceCycles = 10;
+// 位置模式每週期額外讀取幾個速度 / 電流 / 錯誤碼查詢（每個查詢是一次依序的 CAN 往返，約 0.3 ms）
+constexpr int kAuxReadsPerCycle = 1;
+// 輪流讀取的資料種類數：速度、電流、錯誤碼
+constexpr size_t kAuxReadKinds = 3;
 }  // namespace
 
 std::vector<hardware_interface::StateInterface> Ti5Hardware::export_state_interfaces() {
@@ -543,7 +547,26 @@ hardware_interface::return_type Ti5Hardware::read(const rclcpp::Time & /* time *
     return control_mode_ == ControlMode::kEffort ? readEffortMode() : readPositionMode();
 }
 
+// 每週期讀取所有馬達的位置；速度、電流、錯誤碼每週期只讀 kAuxReadsPerCycle 個查詢，依序輪替所有馬達。
+// 每個查詢都是一次依序的 CAN 往返，全部每週期讀完會讓迴圈只剩約 25 Hz。
+// 因此這三種資料每個值約每 3N / kAuxReadsPerCycle 週期才更新一次（32 軸、100 Hz 約 1 秒），
+// 不適合依賴即時速度的上層（需要的話改用電流模式 real_pd，其回饋一次包含位置、速度、電流）。
 hardware_interface::return_type Ti5Hardware::readPositionMode() {
+    const auto fail = [this](const char * what, size_t i) {
+        ++consecutive_read_fail_cycles_;
+        if (consecutive_read_fail_cycles_ == 1) {
+            RCLCPP_ERROR(
+                rclcpp::get_logger("Ti5Hardware"),
+                "Read %s failed: joint='%s' channel='%s' motor_index=%zu timeout_ms=%d",
+                what,
+                joint_names_[i].c_str(),
+                joint_to_channel_[i].c_str(),
+                joint_to_motor_index_[i],
+                hw_read_timeout_ms_);
+        }
+        return hardware_interface::return_type::ERROR;
+    };
+
     for (size_t i = 0; i < joint_names_.size(); ++i) {
         const std::shared_ptr<can_driver::CanDriverBuilder> & b = joint_builders_[i];
         if (!b) {
@@ -560,67 +583,39 @@ hardware_interface::return_type Ti5Hardware::readPositionMode() {
         int32_t cnt = 0;
         double rad = 0.0;
         if (!b->readPosition(joint_to_motor_index_[i], cnt, rad, hw_read_timeout_ms_)) {
-            ++consecutive_read_fail_cycles_;
-            if (consecutive_read_fail_cycles_ == 1) {
-                RCLCPP_ERROR(
-                    rclcpp::get_logger("Ti5Hardware"),
-                    "Read position failed: joint='%s' channel='%s' motor_index=%zu timeout_ms=%d",
-                    joint_names_[i].c_str(),
-                    joint_to_channel_[i].c_str(),
-                    joint_to_motor_index_[i],
-                    hw_read_timeout_ms_);
-            }
-            return hardware_interface::return_type::ERROR;
+            return fail("position", i);
         }
         hw_states_[i] = rad;
+    }
 
-        double vel_rad_per_sec = 0.0;
-        if (!b->readSpeed(joint_to_motor_index_[i], vel_rad_per_sec, hw_read_timeout_ms_)) {
-            ++consecutive_read_fail_cycles_;
-            if (consecutive_read_fail_cycles_ == 1) {
-                RCLCPP_ERROR(
-                    rclcpp::get_logger("Ti5Hardware"),
-                    "Read velocity failed: joint='%s' channel='%s' motor_index=%zu timeout_ms=%d",
-                    joint_names_[i].c_str(),
-                    joint_to_channel_[i].c_str(),
-                    joint_to_motor_index_[i],
-                    hw_read_timeout_ms_);
+    // 輪流讀取：cursor 依序走過 (joint 0 速度, 電流, 錯誤碼), (joint 1 ...)…
+    const size_t aux_count = joint_names_.size() * kAuxReadKinds;
+    for (int n = 0; n < kAuxReadsPerCycle && aux_count > 0; ++n) {
+        aux_read_cursor_ %= aux_count;
+        const size_t i = aux_read_cursor_ / kAuxReadKinds;
+        const size_t kind = aux_read_cursor_ % kAuxReadKinds;
+        const std::shared_ptr<can_driver::CanDriverBuilder> & b = joint_builders_[i];
+        if (kind == 0) {
+            double vel_rad_per_sec = 0.0;
+            if (!b->readSpeed(joint_to_motor_index_[i], vel_rad_per_sec, hw_read_timeout_ms_)) {
+                return fail("velocity", i);
             }
-            return hardware_interface::return_type::ERROR;
-        }
-        hw_velocities_[i] = vel_rad_per_sec;
-
-        double f_current = 0.0;
-        if (!b->readFilterCurrent(joint_to_motor_index_[i], f_current, hw_read_timeout_ms_)) {
-            ++consecutive_read_fail_cycles_;
-            if (consecutive_read_fail_cycles_ == 1) {
-                RCLCPP_ERROR(
-                    rclcpp::get_logger("Ti5Hardware"),
-                    "Read filter current failed: joint='%s' channel='%s' motor_index=%zu timeout_ms=%d",
-                    joint_names_[i].c_str(),
-                    joint_to_channel_[i].c_str(),
-                    joint_to_motor_index_[i],
-                    hw_read_timeout_ms_);
+            hw_velocities_[i] = vel_rad_per_sec;
+        } else if (kind == 1) {
+            double f_current = 0.0;
+            if (!b->readFilterCurrent(joint_to_motor_index_[i], f_current, hw_read_timeout_ms_)) {
+                return fail("filter current", i);
             }
-            return hardware_interface::return_type::ERROR;
-        }
-        hw_filter_currents_[i] = f_current;
-
-        uint32_t out_error_code = 0.0;
-        if (!b->readError(joint_to_motor_index_[i], out_error_code, hw_read_timeout_ms_)) {
-            ++consecutive_read_fail_cycles_;
-            if (consecutive_read_fail_cycles_ == 1) {
-                RCLCPP_ERROR(
-                    rclcpp::get_logger("Ti5Hardware"),
-                    "Read error code failed: joint='%s' channel='%s' motor_index=%zu timeout_ms=%d",
-                    joint_names_[i].c_str(),
-                    joint_to_channel_[i].c_str(),
-                    joint_to_motor_index_[i],
-                    hw_read_timeout_ms_);
+            hw_filter_currents_[i] = f_current;
+        } else {
+            uint32_t out_error_code = 0;
+            if (!b->readError(joint_to_motor_index_[i], out_error_code, hw_read_timeout_ms_)) {
+                return fail("error code", i);
             }
-            return hardware_interface::return_type::ERROR;
+            hw_error_codes_[i] = static_cast<double>(out_error_code);
         }
-        hw_error_codes_[i] = static_cast<double>(out_error_code);
+        // 成功才前進；失敗時下週期重讀同一個值
+        ++aux_read_cursor_;
     }
 
     if (consecutive_read_fail_cycles_ > 0) {
