@@ -307,6 +307,19 @@ ros2 launch graphen_bt bt.launch.py \
 ros2 param set /bt_runner gp_enable_vla true    # 也可以用 rqt_reconfigure 切換
 ```
 
+#### 錄製 rosbag
+
+`bag_recorder` 以 bool 參數 `recording` 切換錄製（和 `gp_enable_vla` 無關，各自切換）：每次 true 時啟動一個 `ros2 bag record`，false 時以 SIGINT 結束，bag 存在 `<output_dir>/<prefix>_<YYYYmmdd_HHMMSS>`。要錄的 topic 是文字參數 `topics`（以空白、逗號或分號分隔），可以直接在 rqt_reconfigure 修改，下一次開始錄製時生效。預設值與其他參數見 [bag_recorder.yaml](src/graphen_bringup/config/bag_recorder.yaml)。
+
+```bash
+ros2 launch graphen_bringup bag_recorder.launch.py
+ros2 param set /bag_recorder recording true     # 開始（rqt_reconfigure 中的 /bag_recorder → recording）
+ros2 param set /bag_recorder recording false    # 結束，log 印出 Saved '<路徑>'
+```
+
+- 錄製要等 rosbag2 訂閱到 topic 才真正開始（log 的 `Subscribed to topic`，通常不到 1 秒，剛啟動時 DDS 探索可能要幾秒）：先開錄製再開始動作。
+- `topics` 為空時拒絕開始；`ros2 bag record` 意外結束時 `recording` 自動改回 false。結束 launch 時會先停止錄製並等待 bag 寫完。
+
 ### 視覺跟隨（頭部轉向人臉）
 
 外部的人臉偵測節點把人臉中心發布成 `geometry_msgs/PointStamped`（`point.x` / `point.y` 為像素，原點在左上角；預設 topic `/face_tracker/target`，以 `gp_face_topic` 修改）。相機要裝在頭上，不需要校正。`face_track.xml` 依誤差以低頻送出頭部的速度命令（快 / 慢 / 停），人臉遺失時立即停止，超過 `gp_face_lost_hold` 秒回到正前方（系統模式 `head_center`）。設計見 [ARCHITECTURE §3.5](docs/ARCHITECTURE.md#35-與控制層的連動) 與 D47。

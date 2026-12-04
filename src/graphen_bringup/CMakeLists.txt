@@ -36,4 +36,11 @@ install(
   RENAME file_publisher
 )
 
+# 以 bool 參數切換的 rosbag 錄製：ros2 launch graphen_bringup bag_recorder.launch.py
+install(
+  PROGRAMS scripts/bag_recorder.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME bag_recorder
+)
+
 ament_package()

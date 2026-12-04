@@ -1,0 +1,15 @@
+# bag_recorder（ros2 launch graphen_bringup bag_recorder.launch.py）：以 recording 切換的 rosbag 錄製。
+# 所有參數都可以在 rqt_reconfigure 修改；topics / output_dir / prefix / extra_args 在下一次開始錄製時生效
+bag_recorder:
+  ros__parameters:
+    recording: false
+    # 以空白、逗號或分號分隔。預設：關節狀態、VLA 的關節命令（trajectory 模式的輸入）、
+    # controller 目前的播放狀態（模式切換）、IMU
+    topics: "/joint_states /t170/gr00t/joint_command /switch_group_controller/playback_state /imu_sensor_broadcaster/imu"
+    # 每次錄製存成 <output_dir>/<prefix>_<YYYYmmdd_HHMMSS>
+    output_dir: "~/graphen_bags"
+    prefix: "vla"
+    # 額外傳給 ros2 bag record 的參數，例如 "--max-bag-duration 600"（每 600 s 分檔）
+    extra_args: ""
+    # SIGINT 後等待 bag 寫完的秒數，超過時強制結束
+    stop_timeout: 10.0
