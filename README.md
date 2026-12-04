@@ -399,7 +399,7 @@ colcon build --symlink-install --packages-select graphen_mujoco   # 裝在其他
 | `ti5_t170` | `ti5_t170_description`（+ 靈巧手） | `ti5_t170_description/mjcf/ti5_t170.xml`（T170-V2.1-A0 T-pose，tc_new_025 的訓練模型） | 全部（MuJoCo 只有 `mujoco_pd`） | mesh 用相對路徑，WSL 也能跑；頸部是真正的關節；初始基座高度 1.000 m（直膝；MJCF 的 keyframe 為屈膝的 0.985 m） |
 | `ti5_170a`（預設） | `ti5_170a_graphen` 的 `robot.urdf.xacro` | `ti5_170a_graphen/mjcf/ti5_170a.xml`（由 URDF 產生，手固定、armature 借用 ti5_t170） | 全部（MuJoCo 只有 `mujoco_pd`） | 質量分布可疑（`WAIST_R_S` 49 kg、本體 93.7 kg），模擬不代表實機；初始基座高度 0.899 m |
 | `fb70` | `ti5_170a_graphen` 的 `robot.urdf.xacro` | `fb70_description/mjcf/t170_{free,fixed}.xml`（FullBodyT70 匯出，wtz 的訓練模型） | 全部 | mesh 指向 Orin 上的 `/devtest/FullBodyT70/...`，只能在 Orin 上載入 |
-| `aiterone_ny` | `graphen_aiterone_ny_description`（+ 靈巧手） | `graphen_aiterone_ny_description/mjcf/graphen_aiterone_ny.xml`（由 URDF 產生，手固定、位置伺服） | 全部 | 外觀（group 2）為原始網格、碰撞（group 3，viewer 按 `3` 顯示）為凸包，靈巧手的外觀也是凸包；`mujoco` 的伺服增益依頻寬計算（預設 10 Hz、阻尼比 1），近似實機位置模式（驅動器三環）、尚未以實機校正；`mujoco_pd` 時自動改成力矩馬達；初始基座高度 0.899 m |
+| `aiterone_ny` | `graphen_aiterone_ny_description`（+ 靈巧手） | `graphen_aiterone_ny_description/mjcf/graphen_aiterone_ny.xml`（由 URDF 產生，位置伺服；手指關節保留，mimic 為 joint equality，沒有接手時停在張開的姿態） | 全部 | 外觀（group 2）為原始網格、碰撞（group 3，viewer 按 `3` 顯示）為凸包，靈巧手的外觀也是凸包；`mujoco` 的伺服增益依頻寬計算（預設 10 Hz、阻尼比 1），近似實機位置模式（驅動器三環）、尚未以實機校正；`mujoco_pd` 時自動改成力矩馬達；初始基座高度 0.899 m |
 
 policy 只在自己的訓練模型上才站得穩，模型與 policy 要對應（`rl_flat` / `tc_flat_policy*` 的訓練模型 t170a 已移出工作區，目前沒有對應的模擬模型）。各模型的初始姿態與浮動基座初始高度（直膝下腳底離地 5 mm）都在模型套件的 `config/initial_positions.yaml`（`initial_positions` 與 `base_height`；mock 也用同一份姿態），由 launch 依 `robot` 帶入 ros2_control 的初始值與 MujocoSystem 的 `initial_base_height`。修改姿態後要一起重新計算高度。
 

@@ -93,7 +93,34 @@ ArmVector ArmIk::arm_positions(int arm) const {
 }
 
 void ArmIk::update_kinematics() {
+  apply_joint_equalities();
   mj_kinematics(m_, d_);
+}
+
+// mj_kinematics 不處理 equality（那是物理求解的約束）；URDF 的 mimic（例如靈巧手的遠端指節）
+// 在 MJCF 中是 joint equality，/joint_states 不會帶這些關節，這裡依約束算出，碰撞才用得到正確的姿態。
+// joint1 = qpos0_1 + Σ polycoef[k] · (joint2 − qpos0_2)^k；沒有 joint2 時固定在 qpos0_1 + polycoef[0]
+void ArmIk::apply_joint_equalities() {
+  for (int e = 0; e < m_->neq; ++e) {
+    if (m_->eq_type[e] != mjEQ_JOINT || !d_->eq_active[e]) {
+      continue;
+    }
+    const int follower = m_->eq_obj1id[e];
+    const int leader = m_->eq_obj2id[e];
+    const mjtNum * poly = m_->eq_data + static_cast<size_t>(e) * mjNEQDATA;
+    const int adr1 = m_->jnt_qposadr[follower];
+    double value = poly[0];
+    if (leader >= 0) {
+      const int adr2 = m_->jnt_qposadr[leader];
+      const double x = d_->qpos[adr2] - m_->qpos0[adr2];
+      double power = 1.0;
+      for (int k = 1; k < 5; ++k) {
+        power *= x;
+        value += poly[k] * power;
+      }
+    }
+    d_->qpos[adr1] = m_->qpos0[adr1] + value;
+  }
 }
 
 Eigen::Isometry3d ArmIk::root_pose() const {

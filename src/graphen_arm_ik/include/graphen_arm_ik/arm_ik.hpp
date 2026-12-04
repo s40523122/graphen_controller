@@ -103,6 +103,7 @@ private:
   };
 
   void update_kinematics();
+  void apply_joint_equalities();
   Eigen::Isometry3d root_pose() const;
   Eigen::Isometry3d tip_pose(int arm) const;  // 世界座標，含 tip_offset
   double swivel_world(int arm) const;  // 目前的 swivel；無定義時為 NaN

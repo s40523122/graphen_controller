@@ -205,18 +205,22 @@
                                 <geom type="mesh" mesh="left_hand_palm" class="collision" />
                                 <body name="left_thumb_yaw" pos="0.021 -0.021699 0.04225">
                                   <inertial pos="0.000851891 -0.00483573 -0.00574147" quat="0.706898 0.701004 0.0875254 0.0350537" mass="0.0048174" diaginertia="1.80573e-07 1.65849e-07 9.32599e-08" />
+                                  <joint name="left_thumb_yaw_joint" pos="0 0 0" axis="0 0 1" range="0 1.91986" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="left_thumb_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="left_thumb_yaw" class="collision" />
                                   <body name="left_thumb_mcp" pos="0.0084186 -0.010193 -0.01022" quat="0.41319 0.492406 0.58681 0.492406">
                                     <inertial pos="-0.0251945 0.00470178 -0.00721123" quat="0.161305 0.688369 -0.159202 0.689045" mass="0.0417558" diaginertia="8.65412e-06 7.55659e-06 3.88405e-06" />
+                                    <joint name="left_thumb_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 0.610865" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="left_thumb_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="left_thumb_mcp" class="collision" />
                                     <body name="left_thumb_pip" pos="-0.043727 0.01749 0.0036">
                                       <inertial pos="-0.0196408 0.0024238 -0.0109192" quat="0.166524 0.686464 -0.166257 0.688038" mass="0.0413815" diaginertia="8.67829e-06 7.53325e-06 4.29004e-06" />
+                                      <joint name="left_thumb_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.04189" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="left_thumb_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="left_thumb_pip" class="collision" />
                                       <body name="left_thumb_dip" pos="-0.036427 0.019902 -0.0028">
                                         <inertial pos="-0.0129223 -0.0044889 -0.00799772" quat="0.0394064 0.705977 -0.0418546 0.705898" mass="0.00737648" diaginertia="8.31361e-07 8.11947e-07 4.74535e-07" />
+                                        <joint name="left_thumb_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 0.942478" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="left_thumb_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="left_thumb_dip" class="collision" />
                                         <body name="left_thumb_force_sensor" pos="-0.025343 0.0072822 -0.0079999" quat="0.541641 -0.454409 -0.541738 -0.454595">
@@ -230,18 +234,22 @@
                                 </body>
                                 <body name="left_index_yaw" pos="0.0156 -0.033249 0.12225" quat="0.499998 0.5 0.500002 0.5">
                                   <inertial pos="0 0 -0.0045" quat="0 0.707107 0 0.707107" mass="0.00153498" diaginertia="4.79547e-08 4.61099e-08 4.00076e-09" />
+                                  <joint name="left_index_yaw_joint" pos="0 0 0" axis="0 0 -1" range="-0.26118 0.26118" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="left_index_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="left_index_yaw" class="collision" />
                                   <body name="left_index_mcp" pos="-0.0114 0 -0.0045" quat="0.707105 0 -0.707108 0">
                                     <inertial pos="-0.00111235 0.0237469 -0.011226" quat="0.585457 0.47755 -0.513584 0.406715" mass="0.0128248" diaginertia="1.87869e-06 1.48968e-06 6.93641e-07" />
+                                    <joint name="left_index_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="left_index_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="left_index_mcp" class="collision" />
                                     <body name="left_index_pip" pos="0.011359 0.042391 -0.0029501">
                                       <inertial pos="-0.00124282 0.0110585 -0.00864409" quat="0.674526 0.681189 0.20851 0.193698" mass="0.00574475" diaginertia="5.74122e-07 5.21873e-07 4.00729e-07" />
+                                      <joint name="left_index_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="left_index_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="left_index_pip" class="collision" />
                                       <body name="left_index_dip" pos="0 0.018776 -0.00035">
                                         <inertial pos="0.00237596 0.0152478 -0.00810086" quat="0.699721 0.699678 -0.10196 -0.102201" mass="0.00664983" diaginertia="6.09604e-07 5.21591e-07 1.77392e-07" />
+                                        <joint name="left_index_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="left_index_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="left_index_dip" class="collision" />
                                         <body name="left_index_force_sensor" pos="0.0141343 0.0290945 -0.00809979" quat="0.706417 -0.0318576 0.706368 0.0316745">
@@ -255,18 +263,22 @@
                                 </body>
                                 <body name="left_middle_yaw" pos="0.0156 -0.0074987 0.12225" quat="0.499998 0.5 0.500002 0.5">
                                   <inertial pos="0 0 -0.0045" quat="0 0.707107 0 0.707107" mass="0.00153498" diaginertia="4.79547e-08 4.61099e-08 4.00076e-09" />
+                                  <joint name="left_middle_yaw_joint" pos="0 0 0" axis="0 0 -1" range="-0.26118 0.26118" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="left_middle_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="left_middle_yaw" class="collision" />
                                   <body name="left_middle_mcp" pos="-0.0114 0 -0.0045" quat="0.707105 0 -0.707108 0">
                                     <inertial pos="-0.00111235 0.0237469 -0.011226" quat="0.585457 0.47755 -0.513584 0.406715" mass="0.0128248" diaginertia="1.87869e-06 1.48968e-06 6.93641e-07" />
+                                    <joint name="left_middle_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="left_middle_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="left_middle_mcp" class="collision" />
                                     <body name="left_middle_pip" pos="0.011359 0.042391 -0.0029501">
                                       <inertial pos="-0.00124282 0.0110585 -0.00864409" quat="0.674526 0.681189 0.20851 0.193698" mass="0.00574475" diaginertia="5.74122e-07 5.21873e-07 4.00729e-07" />
+                                      <joint name="left_middle_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="left_middle_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="left_middle_pip" class="collision" />
                                       <body name="left_middle_dip" pos="0 0.018776 -0.00035">
                                         <inertial pos="0.00245713 0.0159455 -0.00810127" quat="0.703863 0.703926 -0.0669724 -0.0676708" mass="0.00790909" diaginertia="9.91866e-07 9.19085e-07 2.48617e-07" />
+                                        <joint name="left_middle_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="left_middle_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="left_middle_dip" class="collision" />
                                         <body name="left_middle_force_sensor" pos="0.014553 0.03105 -0.0080998" quat="0.706421 -0.0318396 0.706367 0.0316372">
@@ -280,14 +292,17 @@
                                 </body>
                                 <body name="left_ring_mcp" pos="0.0111 0.0053513 0.12225" quat="0.707105 0.707108 0 0">
                                   <inertial pos="-0.00113238 0.0238704 -0.00947392" quat="0.587047 0.472399 -0.517322 0.405701" mass="0.0126841" diaginertia="1.83436e-06 1.44521e-06 6.84801e-07" />
+                                  <joint name="left_ring_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="left_ring_mcp" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="left_ring_mcp" class="collision" />
                                   <body name="left_ring_pip" pos="0.011359 0.042391 -0.0012001">
                                     <inertial pos="-0.00124282 0.0110585 -0.00864409" quat="0.674526 0.681189 0.20851 0.193698" mass="0.00574475" diaginertia="5.74122e-07 5.21873e-07 4.00729e-07" />
+                                    <joint name="left_ring_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="left_ring_pip" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="left_ring_pip" class="collision" />
                                     <body name="left_ring_dip" pos="0 0.018776 -0.00035">
                                       <inertial pos="0.00199307 0.0150617 -0.00810246" quat="0.70188 0.702036 -0.0852056 -0.0851413" mass="0.00751891" diaginertia="7.09291e-07 6.38494e-07 2.14392e-07" />
+                                      <joint name="left_ring_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="left_ring_dip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="left_ring_dip" class="collision" />
                                       <body name="left_ring_force_sensor" pos="0.014134 0.029094 -0.0080998" quat="0.706421 -0.0318396 0.706367 0.0316372">
@@ -300,14 +315,17 @@
                                 </body>
                                 <body name="left_pinky_mcp" pos="0.0111 0.026851 0.12225" quat="0.707105 0.707108 0 0">
                                   <inertial pos="-0.00113238 0.0238704 -0.00947392" quat="0.587047 0.472399 -0.517322 0.405701" mass="0.0126841" diaginertia="1.83436e-06 1.44521e-06 6.84801e-07" />
+                                  <joint name="left_pinky_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="left_pinky_mcp" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="left_pinky_mcp" class="collision" />
                                   <body name="left_pinky_pip" pos="0.011359 0.042391 -0.0012001">
                                     <inertial pos="-0.00124282 0.0110585 -0.00864409" quat="0.674526 0.681189 0.20851 0.193698" mass="0.00574475" diaginertia="5.74122e-07 5.21873e-07 4.00729e-07" />
+                                    <joint name="left_pinky_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="left_pinky_pip" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="left_pinky_pip" class="collision" />
                                     <body name="left_pinky_dip" pos="0 0.018776 -0.00035">
                                       <inertial pos="0.00222579 0.0149287 -0.00809971" quat="0.704065 0.704028 -0.0655457 -0.0658845" mass="0.00639874" diaginertia="7.66071e-07 7.03072e-07 1.91292e-07" />
+                                      <joint name="left_pinky_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="left_pinky_dip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="left_pinky_dip" class="collision" />
                                       <body name="left_pinky_force_sensor" pos="0.013925 0.028117 -0.0080998" quat="0.706421 -0.0318396 0.706367 0.0316372">
@@ -382,18 +400,22 @@
                                 <geom type="mesh" mesh="right_hand_palm" class="collision" />
                                 <body name="right_thumb_yaw" pos="0.021 0.021699 0.07225">
                                   <inertial pos="0.000851897 0.00483572 -0.00574142" quat="0.701002 0.706899 -0.0350543 -0.0875258" mass="0.00481735" diaginertia="1.80572e-07 1.6585e-07 9.3259e-08" />
+                                  <joint name="right_thumb_yaw_joint" pos="0 0 0" axis="0 0 -1" range="0 1.91986" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="right_thumb_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="right_thumb_yaw" class="collision" />
                                   <body name="right_thumb_mcp" pos="0.0084186 0.010193 -0.01022" quat="0.492405 0.586808 0.492409 0.413192">
                                     <inertial pos="0.0251946 0.00470163 -0.00721129" quat="-0.159196 0.689048 0.161298 0.688369" mass="0.0417561" diaginertia="8.65413e-06 7.55657e-06 3.88409e-06" />
+                                    <joint name="right_thumb_mcp_joint" pos="0 0 0" axis="0 0 1" range="0 0.610865" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="right_thumb_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="right_thumb_mcp" class="collision" />
                                     <body name="right_thumb_pip" pos="0.043727 0.01749 0.0036">
                                       <inertial pos="0.0196409 0.00242396 -0.0109191" quat="-0.16625 0.688041 0.166519 0.686464" mass="0.041381" diaginertia="8.67809e-06 7.53304e-06 4.29002e-06" />
+                                      <joint name="right_thumb_pip_joint" pos="0 0 0" axis="0 0 1" range="0 1.04189" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="right_thumb_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="right_thumb_pip" class="collision" />
                                       <body name="right_thumb_dip" pos="0.036427 0.019902 -0.0028">
                                         <inertial pos="0.0129224 -0.00448869 -0.00799774" quat="-0.0418633 0.7059 0.039408 0.705974" mass="0.00737636" diaginertia="8.31353e-07 8.11951e-07 4.74522e-07" />
+                                        <joint name="right_thumb_dip_joint" pos="0 0 0" axis="0 0 1" range="0 0.942478" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="right_thumb_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="right_thumb_dip" class="collision" />
                                         <body name="right_thumb_force_sensor" pos="0.025343 0.0072822 -0.0079999" quat="0.454598 -0.54173 -0.454403 -0.541652">
@@ -407,18 +429,22 @@
                                 </body>
                                 <body name="right_index_yaw" pos="0.0111 0.033249 0.15225" quat="0.496637 0.503339 0.503341 0.496639">
                                   <inertial pos="0 0 0" quat="0.00472891 0.707091 0.00472891 0.707091" mass="0.00153498" diaginertia="4.79547e-08 4.61099e-08 4.00076e-09" />
+                                  <joint name="right_index_yaw_joint" pos="0 0 0" axis="0 0 1" range="-0.26118 0.26118" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="right_index_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="right_index_yaw" class="collision" />
                                   <body name="right_index_mcp" pos="0.0114 0 0" quat="0.707091 -0.00473628 -0.707091 0.00473628">
                                     <inertial pos="-0.00111235 0.0237469 0.011574" quat="0.585457 0.47755 -0.513584 0.406715" mass="0.0128248" diaginertia="1.87869e-06 1.48968e-06 6.93641e-07" />
+                                    <joint name="right_index_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="right_index_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="right_index_mcp" class="collision" />
                                     <body name="right_index_pip" pos="0.011359 0.042391 0.0029501">
                                       <inertial pos="-0.00124281 0.0110585 0.00864415" quat="0.681165 0.674551 0.193702 0.208507" mass="0.00574475" diaginertia="5.7412e-07 5.21871e-07 4.0073e-07" />
+                                      <joint name="right_index_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="right_index_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="right_index_pip" class="collision" />
                                       <body name="right_index_dip" pos="0 0.018776 0.00035">
                                         <inertial pos="0.00237596 0.0152477 0.00810065" quat="0.699695 0.699705 -0.102203 -0.101955" mass="0.00664977" diaginertia="6.09607e-07 5.21593e-07 1.77392e-07" />
+                                        <joint name="right_index_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="right_index_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="right_index_dip" class="collision" />
                                         <body name="right_index_force_sensor" pos="0.014134 0.029094 0.0080998" quat="0.706356 -0.0316757 0.70643 0.0318718">
@@ -432,18 +458,22 @@
                                 </body>
                                 <body name="right_middle_yaw" pos="0.0155 0.0075087 0.14468" quat="0.496637 0.503339 0.503341 0.496639">
                                   <inertial pos="-1e-05 0.00751404 -0.00450041" quat="0.00472891 0.707091 0.00472891 0.707091" mass="0.00153498" diaginertia="4.79547e-08 4.61099e-08 4.00076e-09" />
+                                  <joint name="right_middle_yaw_joint" pos="0 0 0" axis="0 0 1" range="-0.26118 0.26118" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="right_middle_yaw" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="right_middle_yaw" class="collision" />
                                   <body name="right_middle_mcp" pos="0.01139 0.007514 -0.0045004" quat="0.707091 -0.00473628 -0.707091 0.00473628">
                                     <inertial pos="-0.00111235 0.0237469 0.011574" quat="0.585457 0.47755 -0.513584 0.406715" mass="0.0128248" diaginertia="1.87869e-06 1.48968e-06 6.93641e-07" />
+                                    <joint name="right_middle_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="right_middle_mcp" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="right_middle_mcp" class="collision" />
                                     <body name="right_middle_pip" pos="0.011359 0.042391 0.0029501">
                                       <inertial pos="-0.00124281 0.0110585 0.00864415" quat="0.681165 0.674551 0.193702 0.208507" mass="0.00574475" diaginertia="5.7412e-07 5.21871e-07 4.0073e-07" />
+                                      <joint name="right_middle_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="right_middle_pip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="right_middle_pip" class="collision" />
                                       <body name="right_middle_dip" pos="0 0.018776 0.00035">
                                         <inertial pos="0.00245711 0.0159454 0.00810131" quat="0.703921 0.703868 -0.0676704 -0.0669724" mass="0.00790903" diaginertia="9.91859e-07 9.19077e-07 2.48615e-07" />
+                                        <joint name="right_middle_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                         <geom class="visual" type="mesh" mesh="right_middle_dip" rgba="0.25 0.25 0.25 1" />
                                         <geom type="mesh" mesh="right_middle_dip" class="collision" />
                                         <body name="right_middle_force_sensor" pos="0.014553 0.03105 0.0080998" quat="0.706356 -0.0316757 0.70643 0.0318718">
@@ -457,14 +487,17 @@
                                 </body>
                                 <body name="right_ring_mcp" pos="0.0111 -0.0056513 0.15225" quat="0.707105 0.707108 0 0">
                                   <inertial pos="-0.00113238 0.0238704 0.00952608" quat="0.587047 0.472399 -0.517322 0.405701" mass="0.0126841" diaginertia="1.83436e-06 1.44521e-06 6.84801e-07" />
+                                  <joint name="right_ring_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="right_ring_mcp" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="right_ring_mcp" class="collision" />
                                   <body name="right_ring_pip" pos="0.011359 0.042391 0.0009001" quat="-3.67321e-06 0 0 1">
                                     <inertial pos="0.00124281 -0.0110585 0.00864415" quat="0.674551 0.681165 0.208507 0.193702" mass="0.00574475" diaginertia="5.7412e-07 5.21871e-07 4.0073e-07" />
+                                    <joint name="right_ring_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="right_ring_pip" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="right_ring_pip" class="collision" />
                                     <body name="right_ring_dip" pos="0 -0.018776 0.00035" quat="-3.67321e-06 0 0 1">
                                       <inertial pos="0.00199308 0.0150616 0.00810245" quat="0.702048 0.701869 -0.0851241 -0.0852186" mass="0.00751895" diaginertia="7.09281e-07 6.38484e-07 2.14392e-07" />
+                                      <joint name="right_ring_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="right_ring_dip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="right_ring_dip" class="collision" />
                                       <body name="right_ring_force_sensor" pos="0.014134 0.029094 0.0080998" quat="0.706356 -0.0316757 0.70643 0.0318718">
@@ -477,14 +510,17 @@
                                 </body>
                                 <body name="right_pinky_mcp" pos="0.0111 -0.027151 0.15225" quat="0.707105 0.707108 0 0">
                                   <inertial pos="-0.00113238 0.0238704 0.00952608" quat="0.587047 0.472399 -0.517322 0.405701" mass="0.0126841" diaginertia="1.83436e-06 1.44521e-06 6.84801e-07" />
+                                  <joint name="right_pinky_mcp_joint" pos="0 0 0" axis="0 0 -1" range="0 1.309" armature="0.0001" />
                                   <geom class="visual" type="mesh" mesh="right_pinky_mcp" rgba="0.25 0.25 0.25 1" />
                                   <geom type="mesh" mesh="right_pinky_mcp" class="collision" />
                                   <body name="right_pinky_pip" pos="0.011359 0.042391 0.0009001">
                                     <inertial pos="-0.00124281 0.0110585 0.00864415" quat="0.681165 0.674551 0.193702 0.208507" mass="0.00574475" diaginertia="5.7412e-07 5.21871e-07 4.0073e-07" />
+                                    <joint name="right_pinky_pip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.48353" armature="0.0001" />
                                     <geom class="visual" type="mesh" mesh="right_pinky_pip" rgba="0.25 0.25 0.25 1" />
                                     <geom type="mesh" mesh="right_pinky_pip" class="collision" />
                                     <body name="right_pinky_dip" pos="0 0.018776 0.00035">
                                       <inertial pos="0.00222557 0.0149285 0.0080992" quat="0.70403 0.704063 -0.0658527 -0.0655803" mass="0.00639879" diaginertia="7.66065e-07 7.03065e-07 1.91292e-07" />
+                                      <joint name="right_pinky_dip_joint" pos="0 0 0" axis="0 0 -1" range="0 1.568" armature="0.0001" />
                                       <geom class="visual" type="mesh" mesh="right_pinky_dip" rgba="0.25 0.25 0.25 1" />
                                       <geom type="mesh" mesh="right_pinky_dip" class="collision" />
                                       <body name="right_pinky_force_sensor" pos="0.013925 0.028117 0.0080998" quat="0.706356 -0.0316757 0.70643 0.0318718">
@@ -626,6 +662,19 @@
     <general name="L_WRIST_P" joint="L_WRIST_P" forcerange="-23 23" biastype="affine" gainprm="179.519" biasprm="0 -179.519 -5.71427" />
     <general name="L_WRIST_Y" joint="L_WRIST_Y" forcerange="-8.3 8.3" biastype="affine" gainprm="257.758" biasprm="0 -257.758 -8.20469" />
     <general name="L_WRIST_R" joint="L_WRIST_R" forcerange="-8.3 8.3" biastype="affine" gainprm="206.136" biasprm="0 -206.136 -6.56152" />
+    <general name="left_thumb_yaw_joint" joint="left_thumb_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="1.95333" biasprm="0 -1.95333 -0.0621764" />
+    <general name="left_thumb_mcp_joint" joint="left_thumb_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="1.61807" biasprm="0 -1.61807 -0.0515047" />
+    <general name="left_thumb_dip_joint" joint="left_thumb_dip_joint" forcerange="-1 1" biastype="affine" gainprm="0.404899" biasprm="0 -0.404899 -0.0128883" />
+    <general name="left_index_yaw_joint" joint="left_index_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="0.675843" biasprm="0 -0.675843 -0.0215128" />
+    <general name="left_index_mcp_joint" joint="left_index_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.685753" biasprm="0 -0.685753 -0.0218282" />
+    <general name="left_index_pip_joint" joint="left_index_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.43858" biasprm="0 -0.43858 -0.0139604" />
+    <general name="left_middle_yaw_joint" joint="left_middle_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="0.710885" biasprm="0 -0.710885 -0.0226282" />
+    <general name="left_middle_mcp_joint" joint="left_middle_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.721887" biasprm="0 -0.721887 -0.0229784" />
+    <general name="left_middle_pip_joint" joint="left_middle_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.448033" biasprm="0 -0.448033 -0.0142613" />
+    <general name="left_ring_mcp_joint" joint="left_ring_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.705555" biasprm="0 -0.705555 -0.0224585" />
+    <general name="left_ring_pip_joint" joint="left_ring_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.442608" biasprm="0 -0.442608 -0.0140886" />
+    <general name="left_pinky_mcp_joint" joint="left_pinky_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.678391" biasprm="0 -0.678391 -0.0215938" />
+    <general name="left_pinky_pip_joint" joint="left_pinky_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.437294" biasprm="0 -0.437294 -0.0139195" />
     <general name="R_SHOULDER_P" joint="R_SHOULDER_P" forcerange="-63 63" biastype="affine" gainprm="5125" biasprm="0 -5125 -163.134" />
     <general name="R_SHOULDER_R" joint="R_SHOULDER_R" forcerange="-63 63" biastype="affine" gainprm="5338.18" biasprm="0 -5338.18 -169.92" />
     <general name="R_SHOULDER_Y" joint="R_SHOULDER_Y" forcerange="-42 42" biastype="affine" gainprm="540.862" biasprm="0 -540.862 -17.2162" />
@@ -633,6 +682,19 @@
     <general name="R_WRIST_P" joint="R_WRIST_P" forcerange="-23 23" biastype="affine" gainprm="179.193" biasprm="0 -179.193 -5.70387" />
     <general name="R_WRIST_Y" joint="R_WRIST_Y" forcerange="-8.3 8.3" biastype="affine" gainprm="258.051" biasprm="0 -258.051 -8.21401" />
     <general name="R_WRIST_R" joint="R_WRIST_R" forcerange="-8.3 8.3" biastype="affine" gainprm="206.323" biasprm="0 -206.323 -6.56748" />
+    <general name="right_thumb_yaw_joint" joint="right_thumb_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="1.95165" biasprm="0 -1.95165 -0.0621231" />
+    <general name="right_thumb_mcp_joint" joint="right_thumb_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="1.61651" biasprm="0 -1.61651 -0.0514552" />
+    <general name="right_thumb_dip_joint" joint="right_thumb_dip_joint" forcerange="-1 1" biastype="affine" gainprm="0.404844" biasprm="0 -0.404844 -0.0128866" />
+    <general name="right_index_yaw_joint" joint="right_index_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="0.676031" biasprm="0 -0.676031 -0.0215187" />
+    <general name="right_index_mcp_joint" joint="right_index_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.684732" biasprm="0 -0.684732 -0.0217957" />
+    <general name="right_index_pip_joint" joint="right_index_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.438326" biasprm="0 -0.438326 -0.0139524" />
+    <general name="right_middle_yaw_joint" joint="right_middle_yaw_joint" forcerange="-1 1" biastype="affine" gainprm="0.794404" biasprm="0 -0.794404 -0.0252867" />
+    <general name="right_middle_mcp_joint" joint="right_middle_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.720818" biasprm="0 -0.720818 -0.0229443" />
+    <general name="right_middle_pip_joint" joint="right_middle_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.447755" biasprm="0 -0.447755 -0.0142525" />
+    <general name="right_ring_mcp_joint" joint="right_ring_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.704536" biasprm="0 -0.704536 -0.0224261" />
+    <general name="right_ring_pip_joint" joint="right_ring_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.442355" biasprm="0 -0.442355 -0.0140806" />
+    <general name="right_pinky_mcp_joint" joint="right_pinky_mcp_joint" forcerange="-1 1" biastype="affine" gainprm="0.677394" biasprm="0 -0.677394 -0.0215621" />
+    <general name="right_pinky_pip_joint" joint="right_pinky_pip_joint" forcerange="-1 1" biastype="affine" gainprm="0.437053" biasprm="0 -0.437053 -0.0139118" />
     <general name="NECK_Y" joint="NECK_Y" forcerange="-8.3 8.3" biastype="affine" gainprm="93.894" biasprm="0 -93.894 -2.98874" />
     <general name="NECK_P" joint="NECK_P" forcerange="-2.3 2.3" biastype="affine" gainprm="79.7132" biasprm="0 -79.7132 -2.53735" />
     <general name="NECK_R" joint="NECK_R" forcerange="-2.3 2.3" biastype="affine" gainprm="75.7781" biasprm="0 -75.7781 -2.41209" />
@@ -649,12 +711,24 @@
     <general name="R_ANKLE_P" joint="R_ANKLE_P" forcerange="-63 63" biastype="affine" gainprm="688.524" biasprm="0 -688.524 -21.9164" />
     <general name="R_ANKLE_R" joint="R_ANKLE_R" forcerange="-23 23" biastype="affine" gainprm="183.307" biasprm="0 -183.307 -5.83485" />
   </actuator>
+  <equality>
+    <joint name="left_thumb_pip_joint_mimic" joint1="left_thumb_pip_joint" joint2="left_thumb_mcp_joint" polycoef="0 1.0853 0 0 0" />
+    <joint name="left_index_dip_joint_mimic" joint1="left_index_dip_joint" joint2="left_index_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="left_middle_dip_joint_mimic" joint1="left_middle_dip_joint" joint2="left_middle_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="left_ring_dip_joint_mimic" joint1="left_ring_dip_joint" joint2="left_ring_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="left_pinky_dip_joint_mimic" joint1="left_pinky_dip_joint" joint2="left_pinky_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="right_thumb_pip_joint_mimic" joint1="right_thumb_pip_joint" joint2="right_thumb_mcp_joint" polycoef="0 1.0853 0 0 0" />
+    <joint name="right_index_dip_joint_mimic" joint1="right_index_dip_joint" joint2="right_index_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="right_middle_dip_joint_mimic" joint1="right_middle_dip_joint" joint2="right_middle_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="right_ring_dip_joint_mimic" joint1="right_ring_dip_joint" joint2="right_ring_pip_joint" polycoef="0 1.1232 0 0 0" />
+    <joint name="right_pinky_dip_joint_mimic" joint1="right_pinky_dip_joint" joint2="right_pinky_pip_joint" polycoef="0 1.1232 0 0 0" />
+  </equality>
   <sensor>
     <framequat name="imu_quat" objtype="site" objname="imu" />
     <gyro name="gyro" site="imu" />
     <accelerometer name="imu_acc" site="imu" />
   </sensor>
   <keyframe>
-    <key name="home" qpos="0 0 0.899 1 0 0 0 0 0 0 0 -1.3 0 -0.3 0 0 0 0 1.3 0 0.3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
+    <key name="home" qpos="0 0 0.899 1 0 0 0 0 0 0 0 -1.3 0 -0.3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.3 0 0.3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
   </keyframe>
 </mujoco>

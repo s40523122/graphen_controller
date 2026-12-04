@@ -165,7 +165,7 @@ void parse_solver(const YAML::Node & node, SolverOptions & out) {
 void parse_collision(const YAML::Node & node, CollisionOptions & out) {
   const std::string where = "collision";
   check_keys(node, {"enabled", "include_floor", "min_penetration", "ignore_within_links",
-      "allow_initial_contacts", "allowed_pairs"}, where);
+      "allow_initial_contacts", "allowed_pairs", "ignore_internal"}, where);
   if (node["ignore_within_links"]) {
     out.ignore_within_links = as<int>(node["ignore_within_links"], where + ".ignore_within_links");
     if (out.ignore_within_links < 1) {
@@ -199,6 +199,16 @@ void parse_collision(const YAML::Node & node, CollisionOptions & out) {
         fail(at, "must be [body, body]");
       }
       out.allowed_pairs.emplace_back(as<std::string>(pairs[i][0], at), as<std::string>(pairs[i][1], at));
+    }
+  }
+  if (node["ignore_internal"]) {
+    const auto bodies = node["ignore_internal"];
+    if (!bodies.IsSequence()) {
+      fail(where + ".ignore_internal", "must be a list of body names");
+    }
+    for (size_t i = 0; i < bodies.size(); ++i) {
+      out.ignore_internal.push_back(
+        as<std::string>(bodies[i], where + ".ignore_internal[" + std::to_string(i) + "]"));
     }
   }
 }

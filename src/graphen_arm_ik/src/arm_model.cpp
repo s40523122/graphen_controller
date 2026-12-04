@@ -246,6 +246,24 @@ std::shared_ptr<const ArmModel> ArmModel::load(const ArmConfig & config) {
     self->allow(find_id(m, mjOBJ_BODY, a, "collision.allowed_pairs"),
       find_id(m, mjOBJ_BODY, b, "collision.allowed_pairs"));
   }
+  for (const auto & name : config.collision.ignore_internal) {
+    const int subtree = find_id(m, mjOBJ_BODY, name, "collision.ignore_internal");
+    if (subtree == 0) {
+      throw std::invalid_argument("collision.ignore_internal: the world body is not allowed");
+    }
+    // MuJoCo 依樹的順序編號，子樹的 body 編號都不小於它的根
+    std::vector<int> bodies;
+    for (int b = subtree; b < m->nbody; ++b) {
+      if (is_descendant(m, b, subtree)) {
+        bodies.push_back(b);
+      }
+    }
+    for (size_t i = 0; i < bodies.size(); ++i) {
+      for (size_t j = i + 1; j < bodies.size(); ++j) {
+        self->allow(bodies[i], bodies[j]);
+      }
+    }
+  }
   if (config.collision.allow_initial_contacts) {
     std::unique_ptr<mjData, DataDeleter> data(mj_makeData(m));
     mj_kinematics(m, data.get());

@@ -339,13 +339,33 @@ class RosLink:
         self.node.destroy_node()
 
 
+def apply_joint_equalities(m, qpos):
+    """依 MJCF 的 joint equality（URDF 的 mimic，例如靈巧手的遠端指節）算出跟隨的 joint。
+
+    viewer 只做 mj_forward，不跑物理，equality 不會自己生效；/joint_states 也不帶 mimic 的 joint。
+    joint1 = qpos0_1 + Σ polycoef[k]·(joint2 − qpos0_2)^k；沒有 joint2 時固定在 qpos0_1 + polycoef[0]。
+    """
+    for e in range(m.neq):
+        if m.eq_type[e] != mujoco.mjtEq.mjEQ_JOINT or not m.eq_active0[e]:
+            continue
+        adr1 = m.jnt_qposadr[m.eq_obj1id[e]]
+        poly = m.eq_data[e, :5]
+        value = poly[0]
+        if m.eq_obj2id[e] >= 0:
+            adr2 = m.jnt_qposadr[m.eq_obj2id[e]]
+            x = qpos[adr2] - m.qpos0[adr2]
+            value += sum(poly[k] * x ** k for k in range(1, 5))
+        qpos[adr1] = m.qpos0[adr1] + value
+
+
 class JointMap:
     """sensor_msgs/JointState → 模型的 qpos / 致動器；名稱對應在第一次遇到時建立並快取。
 
-    模型中沒有的 joint（例如靈巧手）忽略；訊息中沒有的 joint 保持原值。
+    模型中沒有的 joint 忽略；訊息中沒有的 joint 保持原值（mimic 的 joint 依 equality 算出）。
     """
 
     def __init__(self, m):
+        self.m = m
         self.qpos_adr = {m.joint(j).name: m.jnt_qposadr[j] for j in range(m.njnt)
                          if m.jnt_type[j] in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)}
         # 各致動器驅動的 joint 名稱（不是驅動 joint 的致動器為 None）
@@ -372,6 +392,7 @@ class JointMap:
             if i < len(msg.position):
                 qpos[adr] = msg.position[i]
                 count += 1
+        apply_joint_equalities(self.m, qpos)
         return count
 
     def forces(self, msg):
@@ -506,7 +527,7 @@ class Teacher:
         """發布全身的示教姿態，joint 與順序同 /joint_states。
 
         收到過 /joint_states 時沿用它的 joint 與順序：模型中的 joint 取畫面的姿態（手臂為 IK 的解，
-        其他為進入示教時的姿態），模型外的 joint（例如靈巧手）沿用 /joint_states 的最新值。
+        其他為進入示教時的姿態），模型外的 joint（例如模型沒有手指關節時的靈巧手）沿用 /joint_states 的最新值。
         還沒收到時改為模型中所有 hinge / slide joint（模型的順序）。
         """
         reference = self.ros.joint_state_reference
@@ -598,6 +619,7 @@ class Teacher:
                     target = float(np.clip(target, low, high))
             d.qpos[adr] = target
             applied.append(name)
+        apply_joint_equalities(self.m, d.qpos)
         if skipped:
             print(f"set_pose: ignored (not in the model, or not a finite number): {', '.join(skipped)}")
         if clamped:

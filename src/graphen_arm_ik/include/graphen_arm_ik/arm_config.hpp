@@ -63,6 +63,9 @@ struct CollisionOptions {
   // 模型初始姿態（所有關節 0）就接觸的 body 對自動允許（載入時列出）
   bool allow_initial_contacts{true};
   std::vector<std::pair<std::string, std::string>> allowed_pairs;
+  // 這些 body 的子樹內部的接觸不檢查（例如靈巧手：握拳時手指互相接觸不是手臂碰撞），
+  // 子樹與外部（軀幹、另一隻手臂）的接觸照常檢查
+  std::vector<std::string> ignore_internal;
 };
 
 struct ArmConfig {

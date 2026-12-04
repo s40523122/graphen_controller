@@ -3,7 +3,10 @@
 
 改寫自 graphen_ws 的 ti5_170a_graphen/scripts/make_mjcf.py，流程相同：
 xacro 展開 → 調整 URDF → MuJoCo 的 compile（URDF → MJCF）→ 補上模擬與 ros2_control 需要的設定。
-  - 靈巧手的關節改成固定（模擬中沒有致動器，不固定會自由晃動）
+  - 靈巧手的關節保留：ros2_control 的手指關節（URDF 中沒有 mimic 的）也加上位置伺服，
+    MujocoSystem 沒有接手時 ctrl 為 0，停在張開的姿態，不會自由晃動；mimic 關節轉成 joint equality
+    （MujocoSystem 依 equality 模擬、viewer 在套用 /joint_states 後依 equality 算出）。
+    手指的 armature 沒有資料，用 --hand-armature（只為數值穩定）
   - 加上 floating 基座（MJCF 的 free joint，名稱 floating_base_joint）
   - timestep 0.005、implicitfast（與 ti5_t170 相同）
   - 各關節 armature 取自 config/ti5_t170_param.csv（複製自 ti5_t170_description/param.csv，同型馬達；推測值）
@@ -71,6 +74,10 @@ GROUND_CLEARANCE = 0.005
 # 位置伺服的預設頻寬（Hz）與阻尼比；ω·dt（timestep 0.005）超過約 0.5 時顯式的 kp 項容易不穩
 DEFAULT_SERVO_BANDWIDTH = 10.0
 DEFAULT_SERVO_DAMPING_RATIO = 1.0
+# 靈巧手關節的 armature（kg·m²）：沒有馬達資料，給一個小值避免手指 link 的慣量過小、數值不穩
+DEFAULT_HAND_ARMATURE = 1e-4
+# 靈巧手的 joint 名稱前綴（dexterous_hand_description，prefix 為空時）
+HAND_JOINT_PREFIXES = ('left_', 'right_')
 TIMESTEP = 0.005
 # 沒有 material 顏色的 visual 與碰撞 geom（group 3，顯示時半透明以便和外觀疊在一起看）的顏色
 DEFAULT_VISUAL_RGBA = '0.7 0.7 0.7 1'
@@ -216,23 +223,29 @@ def visual_meshes(root):
 
 
 def prepare_urdf(urdf_xml, hand_dir, hand_type):
-    """手的關節改固定、加上 floating 基座、mesh 改成絕對路徑。
+    """取出手的 mimic、加上 floating 基座、mesh 改成絕對路徑。
 
-    回傳 (URDF 字串, 本體關節名稱, visual_meshes() 的結果)。
+    回傳 (URDF 字串, 本體關節名稱, 手的受控關節名稱, mimic 清單, visual_meshes() 的結果)；
+    mimic 清單為 (關節, 跟隨的關節, multiplier, offset)，由呼叫端轉成 MJCF 的 joint equality
+    （不交給 MuJoCo 的 URDF 解析器處理，結果才明確）。
     """
     root = ET.fromstring(urdf_xml)
     visuals = visual_meshes(root)
-    body_joints = []
+    body_joints, hand_joints, mimics = [], [], []
     for joint in root.findall('joint'):
         if joint.get('type') == 'fixed':
             continue
-        if joint.get('name').startswith(('left_', 'right_')):
-            joint.set('type', 'fixed')
-            for tag in ('mimic', 'limit', 'axis'):
-                for child in joint.findall(tag):
-                    joint.remove(child)
-        else:
-            body_joints.append(joint.get('name'))
+        name = joint.get('name')
+        if not name.startswith(HAND_JOINT_PREFIXES):
+            body_joints.append(name)
+            continue
+        mimic = joint.find('mimic')
+        if mimic is None:
+            hand_joints.append(name)
+            continue
+        mimics.append((name, mimic.get('joint'), float(mimic.get('multiplier', '1')),
+                       float(mimic.get('offset', '0'))))
+        joint.remove(mimic)
     for link in root.findall('link'):
         # MJCF 只保留碰撞；先移除 visual，避免 MuJoCo 以檔名命名 mesh 時，
         # 同名的 visual 原檔與碰撞凸包（hulls/ 下）被合併成同一個 asset
@@ -247,7 +260,7 @@ def prepare_urdf(urdf_xml, hand_dir, hand_type):
     ET.SubElement(floating, 'child', link='base_link')
     mujoco = ET.SubElement(root, 'mujoco')
     ET.SubElement(mujoco, 'compiler', discardvisual='false', fusestatic='false', strippath='false')
-    return ET.tostring(root, encoding='unicode'), body_joints, visuals
+    return ET.tostring(root, encoding='unicode'), body_joints, hand_joints, mimics, visuals
 
 
 def compile_urdf(urdf, mujoco_dir):
@@ -372,6 +385,9 @@ def main():
                         help='position servo bandwidth in Hz (kp = I*w^2, w = 2*pi*bandwidth)')
     parser.add_argument('--servo-damping-ratio', type=float, default=DEFAULT_SERVO_DAMPING_RATIO,
                         help='position servo damping ratio (kv = 2*zeta*I*w)')
+    parser.add_argument('--hand-armature', type=float, default=DEFAULT_HAND_ARMATURE,
+                        help='armature of the dexterous hand joints in kg*m^2 (no motor data; '
+                             'for numerical stability only)')
     parser.add_argument('--output', type=Path, default=OUTPUT,
                         help='output MJCF; inside this package meshdir is relative, otherwise absolute')
     args = parser.parse_args()
@@ -379,6 +395,8 @@ def main():
     omega = 2.0 * math.pi * args.servo_bandwidth
     if args.servo_bandwidth <= 0.0 or args.servo_damping_ratio <= 0.0:
         raise SystemExit('--servo-bandwidth and --servo-damping-ratio must be positive')
+    if args.hand_armature < 0.0:
+        raise SystemExit('--hand-armature must not be negative')
     if omega * TIMESTEP > 0.5:
         print(f'warning: servo bandwidth {args.servo_bandwidth:g} Hz gives w*dt = '
               f'{omega * TIMESTEP:.2f} at timestep {TIMESTEP:g}; the explicit kp term may be unstable')
@@ -394,7 +412,9 @@ def main():
     mujoco_dir = find_mujoco()
     urdf_xml = subprocess.run(['xacro', str(SOURCE)], check=True, capture_output=True,
                               text=True).stdout
-    urdf, body_joints, visuals = prepare_urdf(urdf_xml, hand_dir, args.hand_mesh_type)
+    urdf, body_joints, hand_joints, mimics, visuals = prepare_urdf(urdf_xml, hand_dir,
+                                                                   args.hand_mesh_type)
+    mimic_joints = [mimic[0] for mimic in mimics]
     tree = compile_urdf(urdf, mujoco_dir)
     root = tree.getroot()
     root.set('model', 'graphen_aiterone_ny')
@@ -444,12 +464,15 @@ def main():
         name = joint.get('name')
         if joint.get('type') == 'free':
             continue
-        if name not in armature:
+        if name.startswith(HAND_JOINT_PREFIXES):
+            joint.set('armature', f'{args.hand_armature:g}')
+        elif name in armature:
+            joint.set('armature', armature[name])
+        else:
             raise SystemExit(f"joint '{name}' is missing in {ARMATURE_TABLE}")
-        joint.set('armature', armature[name])
         ranges[name] = joint.attrib.pop('actuatorfrcrange')
-    if sorted(ranges) != sorted(body_joints):
-        raise SystemExit('compiled joints do not match the URDF body joints')
+    if sorted(ranges) != sorted(body_joints + hand_joints + mimic_joints):
+        raise SystemExit('compiled joints do not match the URDF joints')
 
     worldbody = root.find('worldbody')
     base = worldbody.find('body')
@@ -473,6 +496,15 @@ def main():
 
     actuator = ET.SubElement(root, 'actuator')
     joints_in_order = [j.get('name') for j in root.iter('joint') if j.get('type') != 'free']
+    # 手的 mimic：follower = offset + multiplier · leader（hinge 的 qpos0 為 0）
+    if mimics:
+        equality = ET.SubElement(root, 'equality')
+        for name, leader, multiplier, offset in mimics:
+            if leader not in hand_joints:
+                raise SystemExit(f"mimic joint '{name}' follows '{leader}', which is not an "
+                                 'actuated hand joint')
+            ET.SubElement(equality, 'joint', name=f'{name}_mimic', joint1=name, joint2=leader,
+                          polycoef=f'{offset:g} {multiplier:g} 0 0 0')
 
     sensor = ET.SubElement(root, 'sensor')
     ET.SubElement(sensor, 'framequat', name='imu_quat', objtype='site', objname='imu')
@@ -488,7 +520,10 @@ def main():
     # 先以沒有致動器的模型算出 home 姿態的關節慣量，再依頻寬填入伺服增益
     inertia = joint_inertia(ET.tostring(root, encoding='unicode'), output.parent, mujoco_dir,
                             6 + len(joints_in_order))[6:]
-    for name, inertia_ii in zip(joints_in_order, inertia):
+    # mimic 關節由 equality 帶動，沒有致動器
+    servos = [(name, inertia_ii) for name, inertia_ii in zip(joints_in_order, inertia)
+              if name not in mimic_joints]
+    for name, inertia_ii in servos:
         kp = inertia_ii * omega ** 2
         kv = 2.0 * args.servo_damping_ratio * inertia_ii * omega
         ET.SubElement(actuator, 'general', name=name, joint=name, forcerange=ranges[name],
@@ -499,11 +534,12 @@ def main():
     header = (f'<!-- 由 scripts/make_mjcf.py 從 {SOURCE.relative_to(PKG)} 產生，不要手動修改；'
               f'伺服頻寬 {args.servo_bandwidth:g} Hz、阻尼比 {args.servo_damping_ratio:g} -->\n')
     output.write_text(header + ET.tostring(root, encoding='unicode') + '\n', encoding='utf-8')
-    print(f'wrote {output} ({len(joints_in_order)} joints, base height {base_height:g} m, '
+    print(f'wrote {output} ({len(body_joints)} body joints, {len(hand_joints)} hand joints, '
+          f'{len(mimics)} mimic joints, base height {base_height:g} m, '
           f'servo {args.servo_bandwidth:g} Hz / zeta {args.servo_damping_ratio:g})')
     print(f'set base_height: {base_height:g} in {args.initial_positions}')
-    for name, inertia_ii in zip(joints_in_order, inertia):
-        print(f'  {name:16s} I {inertia_ii:8.4f}  kp {inertia_ii * omega ** 2:9.2f}  '
+    for name, inertia_ii in servos:
+        print(f'  {name:24s} I {inertia_ii:8.4f}  kp {inertia_ii * omega ** 2:9.2f}  '
               f'kv {2.0 * args.servo_damping_ratio * inertia_ii * omega:7.2f}')
 
 

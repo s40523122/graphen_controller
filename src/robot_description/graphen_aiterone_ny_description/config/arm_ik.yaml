@@ -43,6 +43,8 @@ collision:
   ignore_within_links: 2         # 運動鏈上相距 2 個 link 以內的 body 不檢查（例如軀幹與肩部第二節，關節附近 mesh 本來就重疊）
   allow_initial_contacts: true   # 所有關節 0 時就接觸的 body 對自動允許（arm_ik_check 會列出）
   allowed_pairs: []
+  # 靈巧手內部（手指之間、手指與手掌）的接觸不檢查：握拳時手指本來就會互相接觸；手對身體與另一隻手臂照常檢查
+  ignore_internal: [left_hand_base, right_hand_base]
 
 # 預留：環境障礙物，位姿以機器人基座座標系表示，例如
 #   - {name: table, shape: box, size: [0.4, 0.6, 0.02], xyz: [0.5, 0.0, -0.1]}
