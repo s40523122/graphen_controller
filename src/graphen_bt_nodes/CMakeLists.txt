@@ -20,6 +20,7 @@ foreach(dep IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
 endforeach()
 
 add_library(${PROJECT_NAME} SHARED
+  src/axis_servo_velocity.cpp
   src/compare_nodes.cpp
   src/execution_rate_logger.cpp
   src/get_pixel_error.cpp

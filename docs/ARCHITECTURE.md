@@ -869,6 +869,7 @@ graph TB
 四個播放節點共用 [playback_action_node.hpp](../src/graphen_bt_nodes/include/graphen_bt_nodes/playback_action_node.hpp) 的 `PlaybackActionNode<ActionT>`，各自只定義專用的 port（[playback_nodes.hpp](../src/graphen_bt_nodes/include/graphen_bt_nodes/playback_nodes.hpp)）。共通 port：`action_name`(string，預設為該類型的 action)、`timeout_ms`(int, 1000)、`wait_finished`(bool, false)、`on_same`(string, `ignore`：`ignore` / `restart` / `restart_if_finished`)、`finish_timeout_ms`(int, 0)。共同行為：以 async 送出 goal，期間回傳 RUNNING；reject、失敗（內容有誤、目前在播的不可中斷…）或逾時（含等待 server）回傳 FAILURE。每次執行都會送 goal，應放在只有需要時才會走到的分支。`wait_finished` 時等動作播完才回傳 SUCCESS（被取代、動作失敗或超過 `finish_timeout_ms` 時 FAILURE；0 表示不限），此時 `timeout_ms` 只算到 goal 被接受為止。被 halt 或逾時會 cancel goal，但**動作會繼續執行**。
 
 `GetStateValue` 的 XML 屬性用 `joint` 而不是 `name`：BT.CPP v3 會把 `name` 當成節點的實例名稱。
+| `AxisServoVelocity` | SyncAction | `error`、`sign`、`fov`(deg)、`gain`(1/s)、`v_max` / `v_min` / `v_step`(deg/s)、`latency`(s)、`stop` / `start`(正規化誤差)、inout `velocity`(deg/s) | 單軸的視覺伺服速度：預測剩餘角度 = sign·error·fov/2 − velocity·latency，速度 = gain × 剩餘角度（分段、限幅），預測會到達就停；同方向只減速、停下後 latency 秒內不啟動且要超過 start 才再動（face_track.xml） |
 
 ### 3.4 demo tree 邏輯
 
@@ -973,21 +974,25 @@ Sequence
 ├─ IfThenElse "Decide"
 │  ├─ IsOk {enable_face_track}
 │  ├─ IfThenElse "FaceVisible"
-│  │  ├─ GetPixelError → abs / dir / lost_s
+│  │  ├─ GetPixelError → err_x / err_y / lost_s
 │  │  ├─ Sequence "Track"
-│  │  │  ├─ SubTreePlus AxisVelocity (yaw)   → {yaw_v}
-│  │  │  ├─ SubTreePlus AxisVelocity (pitch) → {pitch_v}
+│  │  │  ├─ AxisServoVelocity (yaw)   → {yaw_v}
+│  │  │  ├─ AxisServoVelocity (pitch) → {pitch_v}
 │  │  │  ├─ JoinValues → {velocities}
 │  │  │  └─ {velocities} == "0.0;0.0" ? cmd = stop : cmd = {velocities}（續送 face_refresh_ms）
 │  │  └─ Sequence "Lost"                   # 立即 stop；lost_s > face_lost_hold 時 cmd = center
 │  └─ Disabled: cmd = stop
-└─ SendOnChange value={cmd} refresh_ms={cmd_refresh_ms}
-   └─ Switch2 {cmd}: stop → SwitchMode stop / center → SwitchMode head_center / 其他 → JointVelocity
+└─ Fallback
+   ├─ SendOnChange value={cmd} refresh_ms={cmd_refresh_ms}
+   │  └─ Switch2 {cmd}: stop → SwitchMode stop / center → SwitchMode head_center / 其他 → JointVelocity
+   └─ Sequence "SendFailed"                # 命令被拒絕：兩軸速度歸零並 stop
 ```
 
-- `AxisVelocity`（兩軸共用的子樹）：`|誤差| > far` 用 `v_fast`；`> near`，或「已在動且 `> stop`」用 `v_slow`；其餘 0。near > stop 形成遲滯，停下後要超過 near 才再啟動。stop 門檻要預留延遲造成的滑行量（約 `v_slow` × 0.3 s）。
+- `AxisServoVelocity`（每軸一個）：誤差 × 視野/2 ≈ 還要轉的角度（`gp_face_hfov` / `vfov` 粗估即可），扣掉「目前速度 × `gp_face_latency`」得到預測的剩餘角度。速度 = `gain` × 剩餘角度，以 `v_step` 分段（無條件捨去），限制在 `[v_min, v_max]`，越接近越慢。預測剩餘 < `stop` 就停：延遲期間頭還會轉的量已經算進去，所以不會衝過頭。移動中預測會越過時先停、不直接反向；同方向移動中只減速（降速後扣掉的量變小，不限制時速度會忽快忽慢），只有誤差變大（目標遠離）時才加速。停下後 `latency` 秒內不啟動（這段期間的影像還是停下前拍的），之後誤差 > `start` 才再動。
+- 原本的固定「快 / 慢 / 停」兩段在實機上衝過頭：停止門檻沒有隨速度調整，以 45 deg/s、約 0.3 s 延遲計算，生效前已多轉 13°，比 `far` 門檻（0.2，約 7°）還大，到中央時已經越過、反向修正後來回搜尋。
+- 命令送出失敗（controller 的碰撞或速度檢查拒絕）時立即 stop：否則上一個速度命令會繼續跑到時效結束。mock（ti5_170a）上頭往下右轉約 (-12°, -7°) 時 `NECK_R_S` 與 `L_SHOULDER_P_S` 被判定碰撞，頭會停在那裡並每 0.6 s 重試。
 - 命令只在改變時送出；速度命令另外每 `face_refresh_ms` 續送一次，因為 `JointVelocity` 的命令只維持 `face_horizon` 秒（D47）。stop / center 不續送：關閉跟隨後不會一直搶走其他播放。
-- mock 上以閉環模擬（150 ms 相機延遲、HFOV 70°）實測：從正前方轉向 (-30°, -10°) 約 2.7 s 收斂、沒有越過目標，期間送出 7 個命令；每次切換在 controller 端約 12 ms（大多是手臂碰撞取樣，只有頭部的編舞也會執行）。移動中結束 bt_runner，頭在 v·horizon（20°）後停下。
+- mock 上以閉環模擬（250 ms 延遲、69° × 42°、預設參數）實測：轉向 (30°, 12°) 約 1.5 s 收斂、沒有越過目標，速度 40 → 36 → 28 → 20 → 12 → 8 → 4 → 停，共 9 個命令；實際延遲比 `latency` 多 0.1 s 時多轉約 2°（之後不再修正）。每次切換在 controller 端約 12 ms（大多是手臂碰撞取樣，只有頭部的編舞也會執行）。移動中結束 bt_runner，頭在 v·horizon（20°）後停下。
 - 第一次 tick 時沒有啟用會送出一次 stop（和 joint_reciprocate 相同）；從沒看到人臉時 `lost_s` 很大，會先回到正前方。
 
 ### 3.6 bt_runner 參數與介面

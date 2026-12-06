@@ -35,13 +35,19 @@ bt_runner:
     gp_face_image_height: 480.0
     gp_face_timeout_ms: 500                 # 超過這段時間沒有新資料視為遺失：立即停止
     gp_face_lost_hold: 3.0                  # s，遺失超過這段時間後慢速回到正前方（head_center 模式）
-    # 各軸的速度選擇：|誤差| > far 用 v_fast；> near（已在動時 > stop）用 v_slow；其餘停止。
-    # stop 要預留延遲造成的滑行量（約 v_slow × 0.3 s 換算成誤差），near > stop 形成遲滯
-    gp_face_far: 0.2
-    gp_face_near: 0.15
-    gp_face_stop: 0.08
-    gp_face_v_fast: 45.0                    # deg/s（choreo.max_steps 的頭部 0.01 × 100 Hz ≈ 57 deg/s 為上限，超過時命令會被拒絕）
-    gp_face_v_slow: 12.0                    # deg/s；太高時停止點附近容易衝過頭，加大 gp_face_stop
+    # 各軸的速度（AxisServoVelocity）：誤差 × 視野/2 ≈ 還要轉的角度，扣掉「目前速度 × latency」得到
+    # 預測的剩餘角度；速度 = gain × 剩餘角度，以 v_step 分段（無條件捨去）、限制在 [v_min, v_max]。
+    # 預測剩餘 < stop 就停（不衝過頭），停下後 latency 秒內不啟動，之後誤差 > start 才再動。
+    # 衝過頭：加大 latency；停得太早或在中央附近不動：減小 latency / stop。gain × latency 要明顯小於 1
+    gp_face_hfov: 69.0                      # deg，水平視野（粗估即可，RealSense D435 color 約 69 × 42）
+    gp_face_vfov: 42.0                      # deg，垂直視野
+    gp_face_gain: 2.0                       # 1/s
+    gp_face_v_max: 40.0                     # deg/s（choreo.max_steps 的頭部 0.01 × 100 Hz ≈ 57 deg/s 為上限，超過時命令會被拒絕）
+    gp_face_v_min: 3.0                      # deg/s
+    gp_face_v_step: 4.0                     # deg/s，越大命令越少、分段越粗
+    gp_face_latency: 0.3                    # s，從拍照到命令生效的總延遲（相機 + 偵測 + BT tick + 切換）
+    gp_face_stop: 0.05                      # 正規化誤差（畫面中心 0、邊緣 1）
+    gp_face_start: 0.12                     # 正規化誤差，必須 >= stop
     # 誤差 → 關節速度的正負號（相機裝在頭上）。人臉在畫面右側（err_x > 0）時頭要往右轉
     # 已在實機確認（2026-11-23）：yaw -1、pitch -1。換機型或相機安裝方向時要重新確認；
     # 方向反了頭會越轉越遠，立即關閉 enable_face_track

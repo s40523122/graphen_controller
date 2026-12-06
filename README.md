@@ -322,7 +322,7 @@ ros2 param set /bag_recorder recording false    # 結束，log 印出 Saved '<�
 
 ### 視覺跟隨（頭部轉向人臉）
 
-外部的人臉偵測節點把人臉中心發布成 `geometry_msgs/PointStamped`（`point.x` / `point.y` 為像素，原點在左上角；預設 topic `/face_tracker/target`，以 `gp_face_topic` 修改）。相機要裝在頭上，不需要校正。`face_track.xml` 依誤差以低頻送出頭部的速度命令（快 / 慢 / 停），人臉遺失時立即停止，超過 `gp_face_lost_hold` 秒回到正前方（系統模式 `head_center`）。設計見 [ARCHITECTURE §3.5](docs/ARCHITECTURE.md#35-與控制層的連動) 與 D47。
+外部的人臉偵測節點把人臉中心發布成 `geometry_msgs/PointStamped`（`point.x` / `point.y` 為像素，原點在左上角；預設 topic `/face_tracker/target`，以 `gp_face_topic` 修改）。相機要裝在頭上，不需要校正。`face_track.xml` 依誤差以低頻送出頭部的速度命令（依剩餘角度分段遞減，扣掉延遲期間會多轉的量提前停止），人臉遺失時立即停止，超過 `gp_face_lost_hold` 秒回到正前方（系統模式 `head_center`）。設計見 [ARCHITECTURE §3.5](docs/ARCHITECTURE.md#35-與控制層的連動) 與 D47。
 
 視覺端用 `graphen_vision` 的 `face_tracker`（YuNet 人臉偵測，多張臉時鎖定一張持續跟隨）。啟動順序：
 
@@ -341,10 +341,10 @@ ros2 launch graphen_vision face_tracker.launch.py start_camera:=true color_profi
 ros2 launch graphen_bt bt.launch.py \
   tree_file:=$(ros2 pkg prefix graphen_bt)/share/graphen_bt/trees/face_track.xml
 ros2 param set /bt_runner gp_enable_face_track true    # 開始跟隨（預設 false）
-ros2 param set /bt_runner gp_face_v_slow 3.0           # 執行中調整；小數要寫成 x.0
+ros2 param set /bt_runner gp_face_latency 0.4          # 執行中調整；小數要寫成 x.0
 ```
 
-- 參數（速度 deg/s、門檻、正負號、範圍、命令時效）都在 `bt_runner.yaml` 的 `gp_face_*`，說明見 [bt_runner.yaml.example](src/graphen_bt/config/bt_runner.yaml.example)。本機的 `bt_runner.yaml` 與 `controllers.yaml`（`head_center` 模式）要和範本同步。
+- 參數（視野、增益、速度 deg/s、延遲、門檻、正負號、範圍、命令時效）都在 `bt_runner.yaml` 的 `gp_face_*`。調整方式：衝過頭 → 加大 `gp_face_latency`；停得太早、到中央前就停 → 減小 `gp_face_latency` 或 `gp_face_stop`；太慢 → 加大 `gp_face_gain`（`gain × latency` 要明顯小於 1）。說明見 [bt_runner.yaml.example](src/graphen_bt/config/bt_runner.yaml.example)。本機的 `bt_runner.yaml` 與 `controllers.yaml`（`head_center` 模式）要和範本同步。
 - **第一次上機先確認方向**：`gp_face_sign_yaw` / `gp_face_sign_pitch` 反了頭會越轉越遠，立即把 `gp_enable_face_track` 設為 false（頭最多再轉 `v × gp_face_horizon`）。
 - 需要 `choreo.shadow.require: false`：速度命令是 PlayChoreo 帶內容的短編舞，強制試播時每個命令都會被拒絕。
 - `face_tracker` 的參數（影像 topic、偵測門檻、鎖定、平滑）在 [face_tracker.yaml](src/graphen_vision/config/face_tracker.yaml)。收不到影像時（每 5 秒 WARN）先確認 `image_topic` 與 `image_reliable` 和發送端相符（`ros2 topic info -v <topic>`）。

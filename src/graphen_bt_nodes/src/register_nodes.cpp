@@ -1,4 +1,5 @@
 #include "behaviortree_cpp_v3/bt_factory.h"
+#include "graphen_bt_nodes/axis_servo_velocity.hpp"
 #include "graphen_bt_nodes/compare_nodes.hpp"
 #include "graphen_bt_nodes/execution_rate_logger.hpp"
 #include "graphen_bt_nodes/get_pixel_error.hpp"
@@ -40,4 +41,5 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<graphen::bt::SendOnChange>("SendOnChange");
   factory.registerNodeType<graphen::bt::Multiply>("Multiply");
   factory.registerNodeType<graphen::bt::JoinValues>("JoinValues");
+  factory.registerNodeType<graphen::bt::AxisServoVelocity>("AxisServoVelocity");
 }
