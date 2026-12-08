@@ -22,6 +22,13 @@ install(
   RENAME choreo_publish
 )
 
+# 逐幀關節角度 CSV → 編舞腳本（離線轉換）：ros2 run graphen_bringup csv_to_choreo
+install(
+  PROGRAMS scripts/csv_to_choreo.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME csv_to_choreo
+)
+
 # 播放介面的情境回歸：ros2 run graphen_bringup playback_scenarios（對著已啟動的 mock / MuJoCo bringup）
 install(
   PROGRAMS scripts/playback_scenarios.py

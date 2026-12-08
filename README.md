@@ -181,6 +181,26 @@ ros2 run graphen_choreographer choreo_check \
   --urdf /tmp/t170.urdf --csv /tmp/arm_demo.csv
 ```
 
+逐幀的關節角度 CSV（第一列為 joint 名稱、每列一幀、rad，例如動畫軟體匯出的檔案）用 `csv_to_choreo` 離線轉成編舞腳本，再照一般的編舞試播 / 發佈：
+
+```bash
+# bringup 啟動之後（robot:= 與 use_hands:= 照實際要播的設定）
+ros2 run graphen_bringup csv_to_choreo paint.csv paint.choreo.yaml --fps 30
+ros2 run graphen_bringup csv_to_choreo paint.csv paint.choreo.yaml --fps 30 \
+  --mode step --exclude 'left_*' --exclude 'right_*'   # 保留停留、不含靈巧手（use_hands:=false 時）
+# 離線（沒有 bringup）：自己展開 URDF，上限讀 controllers.yaml / hands.yaml
+xacro $(ros2 pkg prefix ti5_170a_graphen)/share/ti5_170a_graphen/urdf/ti5_170a_graphen.urdf.xacro robot:=aiterone_ny > /tmp/ny.urdf
+ros2 run graphen_bringup csv_to_choreo paint.csv paint.choreo.yaml --fps 30 --urdf /tmp/ny.urdf
+```
+
+- 預設讀執行中的 bringup：URDF 讀 `/robot_description`（跟著啟動時的 `robot:=`），速度上限讀 `switch_group_controller` 實際的參數（`use_hands:=true` 時已含手部），和播放時的檢查一致。只讀 topic 與參數，不會讓機器人動作
+- 不是 URDF joint 的欄位（`Frame`、`root_*`）忽略；有 `Frame` 欄位時以它和 `--fps` 換算時間
+- 超出 URDF 位置限位的角度截到限位上
+- 每個 joint 只在數值改變的幀放 keyframe：`--mode ramp`（預設）把階梯狀的資料連成折線，`--mode step` 保留每段停留、只把跳動拉成移動
+- 某段太快時拉長那一段的時間，讓它以上限 × `--speed-margin`（預設 0.95）移動；所有 joint 一起拉長，同一幀的姿態仍在同一個時刻。上限與 controller 的檢查相同：`min(URDF velocity × choreo.velocity_limit_scale, choreo.max_steps × planner_rate)`（離線時機器人端的設定不同，用 `--controllers` / `--velocity-scale` / `--rate` 指定）
+- 第一個 keyframe 在 `--lead-in`（預設 3 s），從播放當下的姿態以 quintic 走過去
+- stderr 會列出忽略的欄位、截掉的 joint、拉長的段數與長度變化；轉完用上面的 `choreo_check` 檢查
+
 發佈到舞曲庫（bringup 啟動之後；controller 會做和播放前相同的完整檢查，不通過就不寫入）：
 
 ```bash
