@@ -2,12 +2,15 @@
 #include "graphen_bt_nodes/axis_servo_velocity.hpp"
 #include "graphen_bt_nodes/compare_nodes.hpp"
 #include "graphen_bt_nodes/execution_rate_logger.hpp"
+#include "graphen_bt_nodes/fake_motion.hpp"
 #include "graphen_bt_nodes/get_pixel_error.hpp"
 #include "graphen_bt_nodes/get_state_value.hpp"
 #include "graphen_bt_nodes/high_freq_control.hpp"
 #include "graphen_bt_nodes/is_ok.hpp"
 #include "graphen_bt_nodes/joint_velocity.hpp"
+#include "graphen_bt_nodes/motion_request_nodes.hpp"
 #include "graphen_bt_nodes/playback_nodes.hpp"
+#include "graphen_bt_nodes/random_choice.hpp"
 #include "graphen_bt_nodes/rate_control.hpp"
 #include "graphen_bt_nodes/say_hello.hpp"
 #include "graphen_bt_nodes/send_on_change.hpp"
@@ -42,4 +45,10 @@ BT_REGISTER_NODES(factory)
   factory.registerNodeType<graphen::bt::Multiply>("Multiply");
   factory.registerNodeType<graphen::bt::JoinValues>("JoinValues");
   factory.registerNodeType<graphen::bt::AxisServoVelocity>("AxisServoVelocity");
+  // 外部以 index 請求播放動作（motion_request.xml，graphen_http_bridge）
+  factory.registerNodeType<graphen::bt::TakeMotionRequest>("TakeMotionRequest");
+  factory.registerNodeType<graphen::bt::ReportMotionRequest>("ReportMotionRequest");
+  // demo_actions.xml：動作內容準備好之前的模擬動作、猜拳的隨機手勢
+  factory.registerNodeType<graphen::bt::FakeMotion>("FakeMotion");
+  factory.registerNodeType<graphen::bt::RandomChoice>("RandomChoice");
 }

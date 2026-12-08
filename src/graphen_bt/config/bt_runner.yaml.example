@@ -25,6 +25,12 @@ bt_runner:
     # false 時 stop → home（剛啟動且為 false 時也會走到 home）
     gp_enable_vla: false
 
+    # motion_request.xml（外部以 index 請求播放動作，graphen_http_bridge）：
+    # false 時所有請求都回報 rejected，目前的動作不受影響
+    gp_enable_motion_request: true
+    # 切換（含載入內容）的上限。逾時之後 controller 才完成的切換會被樹切回原本的動作，要大於最長的載入時間
+    gp_motion_request_start_timeout_ms: 5000
+
     # face_track.xml（視覺跟隨：頭部轉向外部節點提供的人臉中心）。型別要和樹的 port 一致：
     # 小數的參數一律寫成 x.0。門檻都是正規化誤差（畫面中心 0、邊緣 1），不需要相機校正
     gp_enable_face_track: false

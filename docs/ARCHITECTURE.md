@@ -864,12 +864,16 @@ graph TB
 | `GetPixelError` | SyncAction | `topic`(string, `/face_tracker/target`，PointStamped 像素)、`image_width` / `image_height`(double)、`timeout_ms`(int, 500)、out `err_x` / `err_y` / `abs_x` / `abs_y` / `dir_x` / `dir_y` / `lost_s`(double) | 目標像素 → 以畫面中心為原點的正規化誤差（-1..1，右 / 下為正）。以收到的時間判斷新舊（不看 header.stamp）；逾時回傳 FAILURE，`lost_s` 仍輸出 |
 | `SendOnChange` | Decorator | `value`(string)、`refresh_ms`(int, 0) | 命令改變、或距離上次成功超過 `refresh_ms`（> 0）時才 tick 子節點，其他時候回傳 SUCCESS；子節點 RUNNING 時繼續 tick 到完成；失敗不記錄（下個 tick 重試）；halt 時清除記錄 |
 | `Multiply` | SyncAction | `a`(double)、`b` / `c`(double, 1.0)、out `out`(double) | `out = a·b·c`；只給 `a` 時當作「寫入 double」（維持 blackboard 的型別） |
+| `TakeMotionRequest` | SyncAction | `topic`(string, `/motion_request`)、`status_topic`(string, `/motion_request/status`)、out `request_id`(string)、out `index`(int) | 有新的外部動作請求（`MotionRequest`）時輸出並回傳 SUCCESS，否則 FAILURE；每個請求只取出一次。兩次 tick 之間收到多個時只留最新的，被蓋掉的直接回報 rejected（busy）。同一個 ROS node 上 topic 相同的節點共用同一個佇列與訂閱，一個請求只會被其中一個取出（先被 tick 的先取得） |
+| `ReportMotionRequest` | SyncAction | `topic`(string, `/motion_request/status`)、`request_id`(string)、`index`(int)、`state`(string)、`reason`(string, "")、`result_key` / `result_value`(string, "") | 發布 `MotionRequestStatus`；`state` 只能是 accepted / rejected / started / finished / failed / preempted。`reason` 是給外部（可能說給訪客聽）的簡短英文，busy / unknown action / disabled 為約定的值；`result_key` 不是空字串時帶上一組結果（猜拳的 `robot_gesture`）。一律回傳 SUCCESS |
+| `FakeMotion` | StatefulAction | `motion`(string)、`duration`(double, s) | 測試用：不送指令，印出 log 並等待 `duration` 秒，模擬一個動作；動作內容準備好之前代替播放節點 |
+| `RandomChoice` | SyncAction | `options`(string，`;` 分隔)、out `value`(string) | 均勻隨機選一個（猜拳的手勢） |
 | `JoinValues` | SyncAction | `in1`..`in4`(double，選填)、`precision`(int, 1)、out `out`(string) | 以固定小數位數串成 `a;b;...`；給 vector 類的 port，也當作 `SendOnChange` 的比較值（固定位數避免浮點雜訊被當成改變） |
+| `AxisServoVelocity` | SyncAction | `error`、`sign`、`fov`(deg)、`gain`(1/s)、`v_max` / `v_min` / `v_step`(deg/s)、`latency`(s)、`stop` / `start`(正規化誤差)、inout `velocity`(deg/s) | 單軸的視覺伺服速度：預測剩餘角度 = sign·error·fov/2 − velocity·latency，速度 = gain × 剩餘角度（分段、限幅），預測會到達就停；同方向只減速、停下後 latency 秒內不啟動且要超過 start 才再動（face_track.xml） |
 
 四個播放節點共用 [playback_action_node.hpp](../src/graphen_bt_nodes/include/graphen_bt_nodes/playback_action_node.hpp) 的 `PlaybackActionNode<ActionT>`，各自只定義專用的 port（[playback_nodes.hpp](../src/graphen_bt_nodes/include/graphen_bt_nodes/playback_nodes.hpp)）。共通 port：`action_name`(string，預設為該類型的 action)、`timeout_ms`(int, 1000)、`wait_finished`(bool, false)、`on_same`(string, `ignore`：`ignore` / `restart` / `restart_if_finished`)、`finish_timeout_ms`(int, 0)。共同行為：以 async 送出 goal，期間回傳 RUNNING；reject、失敗（內容有誤、目前在播的不可中斷…）或逾時（含等待 server）回傳 FAILURE。每次執行都會送 goal，應放在只有需要時才會走到的分支。`wait_finished` 時等動作播完才回傳 SUCCESS（被取代、動作失敗或超過 `finish_timeout_ms` 時 FAILURE；0 表示不限），此時 `timeout_ms` 只算到 goal 被接受為止。被 halt 或逾時會 cancel goal，但**動作會繼續執行**。
 
 `GetStateValue` 的 XML 屬性用 `joint` 而不是 `name`：BT.CPP v3 會把 `name` 當成節點的實例名稱。
-| `AxisServoVelocity` | SyncAction | `error`、`sign`、`fov`(deg)、`gain`(1/s)、`v_max` / `v_min` / `v_step`(deg/s)、`latency`(s)、`stop` / `start`(正規化誤差)、inout `velocity`(deg/s) | 單軸的視覺伺服速度：預測剩餘角度 = sign·error·fov/2 − velocity·latency，速度 = gain × 剩餘角度（分段、限幅），預測會到達就停；同方向只減速、停下後 latency 秒內不啟動且要超過 start 才再動（face_track.xml） |
 
 ### 3.4 demo tree 邏輯
 
@@ -995,6 +999,54 @@ Sequence
 - mock 上以閉環模擬（250 ms 延遲、69° × 42°、預設參數）實測：轉向 (30°, 12°) 約 1.5 s 收斂、沒有越過目標，速度 40 → 36 → 28 → 20 → 12 → 8 → 4 → 停，共 9 個命令；實際延遲比 `latency` 多 0.1 s 時多轉約 2°（之後不再修正）。每次切換在 controller 端約 12 ms（大多是手臂碰撞取樣，只有頭部的編舞也會執行）。移動中結束 bt_runner，頭在 v·horizon（20°）後停下。
 - 第一次 tick 時沒有啟用會送出一次 stop（和 joint_reciprocate 相同）；從沒看到人臉時 `lost_s` 很大，會先回到正前方。
 
+#### 外部動作請求（motion_request.xml）
+
+外部（[graphen_http_bridge](../src/graphen_http_bridge/) 的 HTTP API，或任何 ROS node）以 `/motion_request` 送出 `{request_id, index}`；樹決定是否允許、index 對應哪個動作，並以 `/motion_request/status` 回報 accepted → started → finished，或 rejected / failed / preempted（D53）。
+
+```
+ReactiveFallback
+├─ Sequence "Receive"                     # 每個 tick 先檢查新請求
+│  ├─ TakeMotionRequest → {request_id} {index}
+│  ├─ IsOk {enable_motion_request}        失敗 → rejected（目前的動作不受影響）
+│  ├─ SubTree IndexToMotion → {motion_type} {motion_name}   失敗 → rejected（unknown index）
+│  ├─ accepted；舊請求在 wait → 記到 {resume_*}；在 start → preempted
+│  └─ {play_*} = 新請求、{play_state} = start      # Receive 成功 → halt Start / Wait
+├─ {play_state} == start
+│  ├─ StartMotion（on_same=restart）→ started → {resume_*} preempted → wait
+│  └─ 失敗 → failed；{resume_*} 恢復成 {play_*}、回到 wait（controller 沒有切換，舊的還在播）
+├─ {play_state} == wait
+│  ├─ WaitMotion（on_same=ignore + wait_finished）→ finished
+│  └─ 失敗 → failed
+└─ Idle
+```
+
+- index 的對應寫在樹中（`IndexToMotion`：`BlackboardCheckInt` + `SetBlackboard`，沒有 `Switch` 的 6 支限制），`StartMotion` / `WaitMotion` 依 `{motion_type}`（choreo / bvh / policy / mode）呼叫對應的播放節點。
+- 「播完」用第二個播放節點等待：`on_same=ignore` 對同一個動作回傳 kUnchanged 並等待目前這一次。如果目前在播的已經不是它（同一個 tick 內被其他來源切換，或切換逾時之後 controller 才完成），它會把動作切回來；所以切換的逾時是參數 `gp_motion_request_start_timeout_ms`（預設 5000），要大於最長的載入時間。
+- 被 halt 的播放節點只會取消等待，動作不會停；新動作能不能切入由 `PlaybackArbiter` 決定。
+- mock 實測：accept 約 0.1 s（一個 tick），切換約 0.3 s；不可中斷的 `arm_demo` 播放中送其他 index → failed，`arm_demo` 照常 finished；送 stop（hold，preempt）→ `arm_demo` 回報 preempted。
+
+**Demo 的動作代碼（demo_actions.xml）**：demo 筆電的 `POST /action {"code": N}`（規格與回應碼見 README）。樹只有「接收 → 依 code 分派 → 做動作」，每個 code、每種猜拳手勢都是自己的分支，在 Groot 中直接看得到請求走了哪一條：
+
+```
+Parallel（兩條分支各自以 KeepRunningUntilFailure + ForceSuccess 反覆執行）
+├─ Sequence "Dispatch"
+│  ├─ TakeMotionRequest → {request_id} {code}
+│  └─ Fallback "ByCode"
+│     ├─ code == 2  → accepted → FakeMotion wave_both → finished
+│     ├─ ...（3 / 4 / 5 / 10 / 14 相同）
+│     ├─ code == 13 → accepted → RandomChoice → Switch3
+│     │    ├─ Rock     → FakeMotion rps_rock     → finished(robot_gesture = rock)
+│     │    ├─ Paper    → FakeMotion rps_paper    → finished(robot_gesture = paper)
+│     │    └─ Scissors → FakeMotion rps_scissors → finished(robot_gesture = scissors)
+│     └─ rejected（unknown action）
+└─ Sequence "RejectWhileBusy"
+   └─ TakeMotionRequest → rejected（busy）
+```
+
+- 忙碌時拒絕，不取代：Dispatch 在做動作時停在動作節點、不會取請求，新的請求由 RejectWhileBusy 取出並回報 busy（兩個 `TakeMotionRequest` 共用同一個佇列；Dispatch 先被 tick，閒置時一定由它取得）。code 5 在動作進行中也會被拒絕。動作結束的那一個 tick 內到達的請求也會被回報 busy。
+- bridge 對一般 code 在 accepted 時回應，對 `wait_finished_codes`（猜拳）等到 finished，結果經 `MotionRequestStatus.result_keys / result_values` 帶回。
+- 動作目前都是 `FakeMotion`（不送指令）。換成播放節點（`wait_finished="true"`）時，播放失敗會被 ForceSuccess 吃掉：一般 code 已經回應過，猜拳則會在 bridge 的 `finish_timeout` 後回 500 timeout。
+
 ### 3.6 bt_runner 參數與介面
 
 設定檔：[bt_runner.yaml](../src/graphen_bt/config/bt_runner.yaml)，launch：[bt.launch.py](../src/graphen_bt/launch/bt.launch.py)（launch argument：`tree_file`、`params_file`）
@@ -1013,7 +1065,7 @@ Sequence
 | `gp_enable_walk` | bool | false | 對應 blackboard `enable_walk`（joint_reciprocate.xml：啟用 walk，優先於往返） |
 | `gp_enable_reciprocate` | bool | true | 對應 blackboard `enable_reciprocate`（joint_reciprocate.xml：啟用 forward / reverse 往返；兩者都 false 時切到 stop） |
 
-**所有** `gp_*` 參數都會寫入 blackboard（`gp_` 之後的名稱為 key，型別沿用參數：bool / int / double / string），包括上表以外、只寫在設定檔中的參數（node 以 `automatically_declare_parameters_from_overrides` 建立），新的樹只要在設定檔加上 `gp_*` 即可，不需要修改 `bt_runner`。上表是沒有設定時的預設值。face_track.xml 的參數（`gp_enable_face_track`、`gp_face_*`）見 [bt_runner.yaml.example](../src/graphen_bt/config/bt_runner.yaml.example)。
+**所有** `gp_*` 參數都會寫入 blackboard（`gp_` 之後的名稱為 key，型別沿用參數：bool / int / double / string），包括上表以外、只寫在設定檔中的參數（node 以 `automatically_declare_parameters_from_overrides` 建立），新的樹只要在設定檔加上 `gp_*` 即可，不需要修改 `bt_runner`。上表是沒有設定時的預設值。face_track.xml 的參數（`gp_enable_face_track`、`gp_face_*`）與 motion_request.xml 的參數（`gp_enable_motion_request`、`gp_motion_request_start_timeout_ms`）見 [bt_runner.yaml.example](../src/graphen_bt/config/bt_runner.yaml.example)。
 
 執行中修改（`ros2 param set` 或 rqt）時由 parameter callback 同步寫入 blackboard。型別必須和樹的 port 一致（double 的 port 要寫成 `1.0`，不能寫成 `1`）：不一致時啟動失敗，或執行中的修改被拒絕（`Setting parameter failed`）。
 
@@ -1080,6 +1132,7 @@ Sequence
 | D50 | `Ti5Hardware` 把 URDF 中沒有 CAN 馬達的 joint（未列在 CAN 設定，或所屬通道 `"enable": false`，`can_driver::loadJointMapFromConfig` 略過停用的通道）當成虛擬 joint：介面與實體 joint 相同，position 模式狀態直接等於命令，effort 模式保持在起點，速度 / 電流 / 錯誤碼為 0，不送 CAN 指令；起點取 `real_initial_positions` 的值（沒有則為 0）。虛擬 joint 不列入實體 joint 的陣列，非有限命令只保留上一筆、不觸發實體馬達的停機，effort 模式切換到電流模式也只看實體 joint | 實機拆下部分肢體（NY 拆下雙腳）時，上層（32 軸的子群組、`switch_group_controller`、各模式的 `max_steps`、`/joint_states`）不用另外維護一份設定，各播放模式照常可用。以前沒有對應的 joint 只是略過、不匯出介面，上層 controller 會啟動失敗。代價：拆下的肢體在 `/joint_states` 看起來仍在動，且不再因 CAN 設定漏列 joint 而報錯，要從 log 的 WARN（列出虛擬 joint）確認 |
 | D51 | `use_hands:=true` 時，launch 依 `config/hands.yaml` 產生疊加檔（放在所有參數檔最後）：手部子群組的定義原樣帶入，`switch_group_controller` 的接線清單（command / state / target_state / velocity_state / sample_period）依子群組的 `input_interfaces` 加在本體之後，依軸數排列的已知參數（`planner_max_steps`、`choreo.max_steps`、`bvh.max_steps` / `approach_max_steps`、各模式的 `max_steps`、`JointTrajectoryFollower` 模式的 `kp` / `kd`）補上手的值；原本的長度不等於本體軸數時 launch 失敗。spawner 串接改在 `OpaqueFunction` 中依 `use_hands` 組合 | 手要和本體共用模式與切換規則（`trajectory` 同時控制手指、stop / hold 也停住手），而 controller 與 plugin 都以名稱或 `joint_names` 運作，不需要改 C++。本機 `controllers.yaml` 不必維護 32 / 58 軸兩套。只補明確列出的參數名稱，不以「長度剛好 32」猜測。代價：policy 庫等執行時才載入的內容中的 `max_steps`（32 個）不會被補齊，開啟手時那些 policy 會載入失敗；情境的 `scenario_params` 在疊加檔之前，它覆寫的陣列也會被補齊 |
 | D52 | 靈巧手的 RS485 通訊放在 `inspire_hands_rh5dg2_core`（純 C++，不依賴 ROS）的 `HandDriver`：每隻手一條背景 thread 以請求-回應輪詢（有新指令才寫目標角度 → 讀狀態區塊 → 每 `tactile_every_n` 圈讀觸覺），回應驗證 checksum / ID / 指令 / 位址 / 長度；`InspireHandSystem` 的 `read()` / `write()` 只以 try_lock 交換最新狀態與指令。關節對應硬體軸與校正（兩點線性 + `raw_offset`，讀寫對稱）是 URDF 中每個 joint 的 `<param>`，依名稱對應。資料逾時只 throttle WARN（`error_on_timeout: true` 才回 ERROR）。取代原本的 `dexterous_hand_hardware`（保留未刪，不再引用） | 原 plugin 在控制迴圈中同步讀寫串口：115200 baud 下單手每週期約 27 ms，雙手依序執行超過 50 ms，手沒回應時每次等 200 ms，和本體同一個 controller_manager（100 Hz）而拖慢整台機器人。改成背景輪詢後控制迴圈不再碰 I/O；手部資料的更新率仍受鮑率限制（狀態約 40–60 Hz，左右手各自一條 thread 並行），控制迴圈拿到的是最近一次輪詢的結果。協議與 thread 交接可以用 pty 假手以 GoogleTest 驗證。代價：thumb_mcp 的偏移由「只在讀取套用」改為讀寫對稱，實機的實際位置會差 40 個原始值，待實機確認（`TODO(verify-on-hw)`） |
+| D53 | 外部的動作請求以 index 送給 BT（`MotionRequest` topic），由樹決定是否允許、對應哪個動作，並以 `MotionRequestStatus` 回報每個請求的狀態；HTTP 是獨立的 bridge node（`graphen_http_bridge`），不放進 `bt_runner`。被取代（preempted）也由樹回報，在新的請求切換成功之後才發出；切換失敗時樹恢復追蹤舊的請求 | 允許與否、優先順序是行為層的決策，放在樹中才能和其他條件組合，也能在 Groot 中看到。經過 ROS topic 可以錄進 bag、用命令列重現，其他 ROS node（語音、視覺）也能用同一個入口；`bt_runner` 不需要網路程式碼，bridge 異常不影響樹。狀態只有一個來源（樹）：bridge 自行推定的話，新請求切換失敗（例如不可中斷的編舞播放中）時會把仍在播放的舊請求誤標成 preempted。代價：多一個 process 與一組 msg；accepted 要等一個 tick（約 0.1 s）；「播完」以第二次播放 action 等待，目前在播的已經不是它時會切回來（見 §3.5）。HTTP 的介面依 demo 端的規格（`POST /action`，200 / 400 / 409 / 422 / 500，`error` 為可以說給訪客聽的簡短英文），所以拒絕原因以約定的 reason（busy / unknown action / disabled）對應狀態碼；回應時機（判斷後或做完後）是 bridge 的設定（`wait_finished_codes`），樹只負責回報狀態與結果 |
 
 ---
 

@@ -1,0 +1,136 @@
+<?xml version="1.0"?>
+<!--
+  Demo 筆電（FastAPI）→ graphen_http_bridge 的 POST /action {"code": N} → /motion_request（index = code）→ 這棵樹。
+  每個請求的狀態發布在 /motion_request/status，bridge 依狀態回應 HTTP（規格見 README「外部動作請求」）：
+    accepted → 一般動作的 HTTP 200（收到就回）
+    finished → 猜拳的 HTTP 200，帶回 robot_gesture（bridge 的 wait_finished_codes）
+    rejected → unknown action（422）/ busy（409）
+
+  兩條分支並行（Parallel，各自以 KeepRunningUntilFailure + ForceSuccess 反覆執行、永不結束）：
+    Dispatch         取出請求 → 依 code 走自己的分支：accepted → 動作 → finished；沒有對應的 code 回報 unknown action。
+                     猜拳先 RandomChoice，再依手勢走 Rock / Paper / Scissors 分支。
+    RejectWhileBusy  Dispatch 在做動作時（停在動作節點、不會取請求），新的請求由這裡取出並回報 busy。
+                     兩個 TakeMotionRequest 共用同一個佇列；Dispatch 先被 tick，閒置時一定由它取得。
+                     停止類（code 5）在動作進行中也會被拒絕。
+
+  動作內容還沒準備好：目前都是 FakeMotion（只印 log、等待模擬的秒數，不送任何指令）。
+  換成真的動作時，把 FakeMotion 換成播放節點（PlayChoreo choreo="wave_both" wait_finished="true" 等）；
+  猜拳的出拳動作要停在出拳的姿勢（demo 端要求維持 2–3 s）。新增 code 就在 ByCode 加一個分支。
+
+  執行：ros2 launch graphen_bt bt.launch.py tree_file:=<share>/trees/demo_actions.xml
+-->
+<root main_tree_to_execute="BehaviorTree">
+    <!-- ////////// -->
+    <BehaviorTree ID="BehaviorTree">
+        <Parallel name="DemoActions" success_threshold="-1" failure_threshold="1">
+            <KeepRunningUntilFailure>
+                <ForceSuccess>
+                    <Sequence name="Dispatch">
+                        <Action ID="TakeMotionRequest" request_id="{request_id}" index="{code}"/>
+                        <Fallback name="ByCode">
+                            <BlackboardCheckInt name="Code2" value_A="{code}" value_B="2" return_on_mismatch="FAILURE">
+                                <Sequence name="WaveBoth">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="wave_both" duration="3.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code3" value_A="{code}" value_B="3" return_on_mismatch="FAILURE">
+                                <Sequence name="NameTag">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="nametag" duration="3.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code4" value_A="{code}" value_B="4" return_on_mismatch="FAILURE">
+                                <Sequence name="Pose">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="pose" duration="3.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code5" value_A="{code}" value_B="5" return_on_mismatch="FAILURE">
+                                <Sequence name="StopPose">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="stop_pose" duration="1.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code10" value_A="{code}" value_B="10" return_on_mismatch="FAILURE">
+                                <Sequence name="CardExchange">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="card_exchange" duration="3.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code13" value_A="{code}" value_B="13" return_on_mismatch="FAILURE">
+                                <Sequence name="RockPaperScissors">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="RandomChoice" options="rock;paper;scissors" value="{gesture}"/>
+                                    <Switch3 variable="{gesture}" case_1="rock" case_2="paper" case_3="scissors">
+                                        <Sequence name="Rock">
+                                            <Action ID="FakeMotion" motion="rps_rock" duration="3.0"/>
+                                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished" result_key="robot_gesture" result_value="rock"/>
+                                        </Sequence>
+                                        <Sequence name="Paper">
+                                            <Action ID="FakeMotion" motion="rps_paper" duration="3.0"/>
+                                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished" result_key="robot_gesture" result_value="paper"/>
+                                        </Sequence>
+                                        <Sequence name="Scissors">
+                                            <Action ID="FakeMotion" motion="rps_scissors" duration="3.0"/>
+                                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished" result_key="robot_gesture" result_value="scissors"/>
+                                        </Sequence>
+                                        <AlwaysFailure/>
+                                    </Switch3>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <BlackboardCheckInt name="Code14" value_A="{code}" value_B="14" return_on_mismatch="FAILURE">
+                                <Sequence name="Reward">
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                                    <Action ID="FakeMotion" motion="reward" duration="3.0"/>
+                                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                                </Sequence>
+                            </BlackboardCheckInt>
+                            <Action ID="ReportMotionRequest" name="UnknownCode" request_id="{request_id}" index="{code}" state="rejected" reason="unknown action"/>
+                        </Fallback>
+                    </Sequence>
+                </ForceSuccess>
+            </KeepRunningUntilFailure>
+            <KeepRunningUntilFailure>
+                <ForceSuccess>
+                    <Sequence name="RejectWhileBusy">
+                        <Action ID="TakeMotionRequest" request_id="{busy_request_id}" index="{busy_code}"/>
+                        <Action ID="ReportMotionRequest" request_id="{busy_request_id}" index="{busy_code}" state="rejected" reason="busy"/>
+                    </Sequence>
+                </ForceSuccess>
+            </KeepRunningUntilFailure>
+        </Parallel>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <TreeNodesModel>
+        <Action ID="TakeMotionRequest">
+            <input_port name="topic" type="std::string" default="/motion_request">graphen_interfaces/MotionRequest topic</input_port>
+            <input_port name="status_topic" type="std::string" default="/motion_request/status">Status topic for requests superseded before being taken</input_port>
+            <output_port name="request_id" type="std::string">ID of the request taken</output_port>
+            <output_port name="index" type="int">Motion index of the request taken</output_port>
+        </Action>
+        <Action ID="ReportMotionRequest">
+            <input_port name="topic" type="std::string" default="/motion_request/status">graphen_interfaces/MotionRequestStatus topic</input_port>
+            <input_port name="request_id" type="std::string">ID of the request</input_port>
+            <input_port name="index" type="int">Motion index of the request</input_port>
+            <input_port name="state" type="std::string">accepted, rejected, started, finished, failed or preempted</input_port>
+            <input_port name="reason" type="std::string" default="">Short English explanation for the client</input_port>
+            <input_port name="result_key" type="std::string" default="">Name of a result value, empty for none</input_port>
+            <input_port name="result_value" type="std::string" default="">Result value for result_key</input_port>
+        </Action>
+        <Action ID="FakeMotion">
+            <input_port name="motion" type="std::string">Name of the simulated motion (for the log)</input_port>
+            <input_port name="duration" type="double">Simulated duration (s)</input_port>
+        </Action>
+        <Action ID="RandomChoice">
+            <input_port name="options" type="std::string">Choices separated by ;</input_port>
+            <output_port name="value" type="std::string">The chosen item</output_port>
+        </Action>
+    </TreeNodesModel>
+    <!-- ////////// -->
+</root>

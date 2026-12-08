@@ -23,12 +23,15 @@ add_library(${PROJECT_NAME} SHARED
   src/axis_servo_velocity.cpp
   src/compare_nodes.cpp
   src/execution_rate_logger.cpp
+  src/fake_motion.cpp
   src/get_pixel_error.cpp
   src/get_state_value.cpp
   src/high_freq_control.cpp
   src/is_ok.cpp
   src/joint_velocity.cpp
+  src/motion_request_nodes.cpp
   src/playback_nodes.cpp
+  src/random_choice.cpp
   src/rate_control.cpp
   src/register_nodes.cpp
   src/say_hello.cpp

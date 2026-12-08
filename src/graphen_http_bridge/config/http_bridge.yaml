@@ -1,0 +1,17 @@
+http_bridge:
+  ros__parameters:
+    # demo 筆電從同網段呼叫，接受所有介面。這是會讓機器人動作的入口：只接在 demo 用的網路上
+    bind_address: 0.0.0.0
+    port: 8080
+    # 等 BT 判斷（accepted / rejected）的秒數：要小於 demo 端的 ROBOT_TIMEOUT_SEC（2 s），
+    # 並遠大於 bt_runner 的 tick_period_ms
+    decision_timeout: 1.5
+    # 等到動作做完才回應的 code（猜拳 13：倒數、出拳之後回傳 robot_gesture）
+    wait_finished_codes: [13]
+    # wait_finished_codes 從收到請求到回應的上限：要小於 demo 端的 ROBOT_RPS_TIMEOUT_SEC（10 s）
+    finish_timeout: 9.5
+    # 空字串 = 不檢查（demo 規格不驗證）；設定後 client 要帶 "Authorization: Bearer <token>"
+    auth_token: ""
+    # 必須和樹中 TakeMotionRequest / ReportMotionRequest 的 topic 一致
+    request_topic: /motion_request
+    status_topic: /motion_request/status

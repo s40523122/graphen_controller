@@ -23,13 +23,14 @@ graphen 的 ROS 2 控制工作區，分成兩層：
 
 | 套件 | 類型 | 職責 | 依賴（工作區內） |
 |---|---|---|---|
-| [graphen_interfaces](src/graphen_interfaces/) | 介面定義 | 播放類 action（`SwitchMode` / `PlayChoreo` / `PlayBvh` / `RunPolicy`）與共用的 `Playback*` msg、舞曲庫與預載的 service | — |
+| [graphen_interfaces](src/graphen_interfaces/) | 介面定義 | 播放類 action（`SwitchMode` / `PlayChoreo` / `PlayBvh` / `RunPolicy`）與共用的 `Playback*` msg、舞曲庫與預載的 service、外部動作請求 `MotionRequest` / `MotionRequestStatus` | — |
 | [graphen_control_utils](src/graphen_control_utils/) | header-only lib | 共用元件 `StateInterfacePublisher` | — |
 | [graphen_motion](src/graphen_motion/) | C++ lib（不依賴 rclcpp） | BVH 解析、BVH → URDF 1-DOF joint 轉換（`BvhRetargeter`）、`bvh_retarget_cli` | — |
 | [graphen_controllers](src/graphen_controllers/) | controller plugin | `SwitchGroupController`（含 `LocomotionPlanner`、切換規則 `PlaybackArbiter`、內容來源 `ChoreoSource` / `BvhSource` / `PolicySource`）、子群組 `PositionController` / `PdController` | graphen_control_utils、graphen_interfaces、graphen_motion |
 | [graphen_bringup](src/graphen_bringup/) | 資源 | controller 設定檔、CAN 設定、BVH 與範例編舞（`motions/`）、launch、工具腳本（`choreo_publish`、`playback_scenarios`） | graphen_controllers、ti5_170a_graphen |
-| [graphen_bt_nodes](src/graphen_bt_nodes/) | BT plugin | 自訂 BT 節點（RateControl、IsOk、SysCount、播放節點 SwitchMode / PlayChoreo / PlayBvh / RunPolicy、速度命令 JointVelocity、視覺跟隨用的 GetPixelError / SendOnChange…） | graphen_interfaces |
+| [graphen_bt_nodes](src/graphen_bt_nodes/) | BT plugin | 自訂 BT 節點（RateControl、IsOk、SysCount、播放節點 SwitchMode / PlayChoreo / PlayBvh / RunPolicy、速度命令 JointVelocity、視覺跟隨用的 GetPixelError / SendOnChange、外部動作請求 TakeMotionRequest / ReportMotionRequest、測試用 FakeMotion、RandomChoice…） | graphen_interfaces |
 | [graphen_bt](src/graphen_bt/) | 執行檔 | `bt_runner`、tree XML、設定檔與 launch | graphen_bt_nodes（執行期載入） |
+| [graphen_http_bridge](src/graphen_http_bridge/) | 節點（Python） | `http_bridge`：demo 端的 HTTP 介面 `POST /action {"code": N}` → `/motion_request`（給 demo_actions.xml / motion_request.xml），依 BT 回報的狀態回應 | graphen_interfaces |
 | [graphen_vision](src/graphen_vision/) | 節點（Python） | `face_tracker`：相機影像（ROS topic，或直接讀 webcam / RealSense 彩色串流）→ YuNet 人臉偵測與鎖定 → `/face_tracker/target`（給 face_track.xml） | — （執行期選用：realsense2_camera） |
 | [imu16460_core](src/imu16460/imu16460_core/) | C++ lib（純 CMake，無 ROS） | IMU 協議、parser、serial、`Driver`、`imu16460_cli` | — |
 | [imu16460_hardware](src/imu16460/imu16460_hardware/) | hardware plugin | ros2_control `SensorInterface`，xacro macro | imu16460_core |
@@ -339,6 +340,51 @@ ros2 param set /bag_recorder recording false    # 結束，log 印出 Saved '<�
 
 - 錄製要等 rosbag2 訂閱到 topic 才真正開始（log 的 `Subscribed to topic`，通常不到 1 秒，剛啟動時 DDS 探索可能要幾秒）：先開錄製再開始動作。
 - `topics` 為空時拒絕開始；`ros2 bag record` 意外結束時 `recording` 自動改回 false。結束 launch 時會先停止錄製並等待 bag 寫完。
+
+### 外部動作請求（HTTP）
+
+Demo 筆電（FastAPI）以 HTTP 送出動作代碼，`graphen_http_bridge` 轉成 `/motion_request`（`graphen_interfaces/MotionRequest`，index = code）給 BT，再依 BT 在 `/motion_request/status` 回報的狀態回應 HTTP。介面依 demo 端的「機器人端 HTTP 介面規格」。設計見 [ARCHITECTURE §3.5](docs/ARCHITECTURE.md#35-與控制層的連動) 與 D53。
+
+```bash
+ros2 launch graphen_bt bt.launch.py \
+  tree_file:=$(ros2 pkg prefix graphen_bt)/share/graphen_bt/trees/demo_actions.xml
+ros2 launch graphen_http_bridge http_bridge.launch.py
+
+curl -X POST http://<robot-ip>:8080/action -H "Content-Type: application/json" -d '{"code": 2}'
+# {"ok": true}
+curl -X POST http://<robot-ip>:8080/action -H "Content-Type: application/json" -d '{"code": 13}'
+# 倒數、出拳之後：{"ok": true, "result": {"robot_gesture": "paper"}}
+```
+
+| HTTP | body | 情況 |
+|---|---|---|
+| 200 | `{"ok": true}` | BT 接受。一般動作收到就回（約 0.1 s），不等動作做完 |
+| 200 | `{"ok": true, "result": {"robot_gesture": "rock"}}` | `wait_finished_codes`（預設 `[13]`，猜拳）：等動作做完才回，帶回 BT 的結果 |
+| 400 | `{"ok": false, "error": "invalid request"}` | body 不是 `{"code": <int>}` |
+| 409 | `{"ok": false, "error": "busy"}` | 動作進行中（任何 code，包括 5 與不認得的 code）；或同時到達的兩個請求中較早的一個 |
+| 422 | `{"ok": false, "error": "unknown action"}` | 樹不認得這個 code |
+| 500 | `{"ok": false, "error": "robot not responding"}` | `decision_timeout`（1.5 s）內 BT 沒有回應：bt_runner 沒在跑、執行的不是這棵樹，或 DDS 還沒探索到（bridge 的 log 會印出 `No behavior tree is subscribed`） |
+| 500 | `{"ok": false, "error": "timeout"}` / `"action failed"` | 等結果的請求超過 `finish_timeout`（9.5 s），或動作失敗 |
+
+`error` 會交給 demo 端的 Gemini、可能直接說給訪客聽，所以都是簡短的英文。
+
+`demo_actions.xml` 只有「接收 → 依 code 分派 → 做動作」，每個 code 是自己的分支（在 Groot 中看得到走哪一條），猜拳的三種手勢也各是一條分支：
+
+| code | 分支 | 動作 |
+|---|---|---|
+| 2 | `WaveBoth` | 雙手揮手 |
+| 3 | `NameTag` | 印名牌 |
+| 4 | `Pose` | 擺姿勢 |
+| 5 | `StopPose` | 停止擺姿勢 |
+| 10 | `CardExchange` | 交換名片 |
+| 13 | `RockPaperScissors` → `Rock` / `Paper` / `Scissors` | 猜拳：`RandomChoice` 隨機選手勢 → 倒數 + 出拳 → 帶回 `robot_gesture` |
+| 14 | `Reward` | 獎勵訪客（暫定） |
+
+- 動作進行中收到的 code 由並行的 `RejectWhileBusy` 分支回報 busy，code 5 也一樣（不能中斷動作）。新增 code 就在 `ByCode` 加一個分支。
+- **動作內容還沒準備好：目前都是 `FakeMotion`**（只印 log、等待模擬的秒數：一般 3 s、code 5 為 1 s、猜拳 3 s），不送任何指令，不需要 bringup 也能測試整個 HTTP 流程。內容準備好後，把各分支的 `FakeMotion` 換成播放節點（例如 `PlayChoreo choreo="wave_both" wait_finished="true"`）。猜拳的出拳動作要停在出拳的姿勢（demo 端要求維持 2–3 s）。
+- 設定在 [http_bridge.yaml](src/graphen_http_bridge/config/http_bridge.yaml)：`bind_address: 0.0.0.0`（demo 筆電從同網段呼叫）、port 8080、不驗證（`auth_token` 空字串；設定後 client 要帶 `Authorization: Bearer <token>`）。這是會讓機器人動作的入口，只接在 demo 用的網路上。`decision_timeout` / `finish_timeout` 要分別小於 demo 端的 `ROBOT_TIMEOUT_SEC`（2 s）/ `ROBOT_RPS_TIMEOUT_SEC`（10 s）。
+- `motion_request.xml` 是另一棵樹：index 直接對應到實際的播放（編舞 / 系統模式），新的取代舊的，有 `gp_enable_motion_request` 開關（false 時回 409 `disabled`）；也接同一個 bridge。狀態 `preempted` 在新的請求切換成功之後才回報，切換失敗時（例如不可中斷的編舞播放中）原本的請求照常追蹤到 `finished`。
+- 不經過 HTTP 也可以直接發布：`ros2 topic pub --once -w 1 /motion_request graphen_interfaces/msg/MotionRequest "{request_id: test1, index: 2}"`，再 `ros2 topic echo /motion_request/status` 看狀態（accepted / rejected / started / finished / failed / preempted）。
 
 ### 視覺跟隨（頭部轉向人臉）
 

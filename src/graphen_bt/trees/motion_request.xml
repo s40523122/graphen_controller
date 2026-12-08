@@ -1,0 +1,253 @@
+<?xml version="1.0"?>
+<!--
+  外部以 index 請求播放動作（graphen_http_bridge 的 POST /motion_requests，或直接發布 /motion_request）。
+  index 對應哪個動作寫在下面的 IndexToMotion 子樹；是否允許由 Receive 分支決定；
+  每個請求的狀態發布在 /motion_request/status（graphen_interfaces/MotionRequestStatus）：
+    accepted → started → finished，或 rejected / failed / preempted
+
+  以 bt_runner 參數切換：
+    gp_enable_motion_request           → {enable_motion_request}：false 時所有請求都回報 rejected
+    gp_motion_request_start_timeout_ms → {motion_request_start_timeout_ms}：切換（含載入內容）的上限
+
+  ReactiveFallback 每個 tick 都先執行 Receive；{play_state} 為 start / wait / done：
+    Receive  取出新的請求並判斷是否允許。
+             不允許：回報 rejected（reason 為 disabled / unknown action），Receive 失敗，目前的追蹤繼續，動作不受影響。
+             允許：回報 accepted，請求寫入 {play_*}、{play_state} = start，Receive 成功
+             → 正在執行的 Start / Wait 被 halt，下一個 tick 以新的請求開始（新的取代舊的）。
+             被 halt 的舊請求：在 wait（等播完）時先記在 {resume_*}，等新的請求切換有結果再處理；
+             在 start（切換中）時直接回報 preempted。
+    Start    StartMotion 切換（on_same=restart：同一個也從頭播）→ 回報 started →
+             {resume_*} 的舊請求回報 preempted → 進入 wait。
+             切換失敗（不可中斷的動作播放中、內容有誤、逾時）時回報 failed；這時 controller 沒有切換、
+             舊的動作還在播：恢復追蹤 {resume_*}（回到 wait），舊請求之後照常回報 finished。
+    Wait     WaitMotion 以 on_same=ignore + wait_finished 等目前這一次播完 → 回報 finished；
+             失敗（動作失敗、被其他來源切換）時回報 failed。
+             循環的 BVH、policy、系統模式不會結束：停在這裡，直到被下一個請求取代。
+    Idle     沒有請求、也沒有在追蹤時回傳 SUCCESS
+  失敗的細節在 bt_runner 的 log。
+
+  halt 只會取消 BT 的等待，動作本身不會停。要停止請送停止類的 index（stop，preempt 可以切入不可中斷的編舞）。
+  注意：WaitMotion 用的是播放 action，目前在播的如果已經不是這個動作（Start 之後同一個 tick 內被其他來源切換，
+  或切換逾時之後 controller 才完成），它會把這個動作切回來；start_timeout 要大於最長的載入時間。
+
+  執行：ros2 launch graphen_bt bt.launch.py tree_file:=<share>/trees/motion_request.xml
+  編舞要先發佈到舞曲庫（見 choreo_demo.xml）；系統模式名稱必須和 controllers.yaml 的 modes 一致。
+-->
+<root main_tree_to_execute="BehaviorTree">
+    <!-- ////////// -->
+    <BehaviorTree ID="BehaviorTree">
+        <ReactiveFallback name="MotionRequests">
+            <Sequence name="Receive">
+                <Action ID="TakeMotionRequest" request_id="{request_id}" index="{index}"/>
+                <Fallback name="CheckEnabled">
+                    <Condition ID="IsOk" is_ok_val="{enable_motion_request}"/>
+                    <ForceFailure>
+                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{index}" state="rejected" reason="disabled"/>
+                    </ForceFailure>
+                </Fallback>
+                <Fallback name="CheckIndex">
+                    <SubTree ID="IndexToMotion" __shared_blackboard="true"/>
+                    <ForceFailure>
+                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{index}" state="rejected" reason="unknown action"/>
+                    </ForceFailure>
+                </Fallback>
+                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{index}" state="accepted"/>
+                <Fallback name="SetAsidePrevious">
+                    <BlackboardCheckString value_A="{play_state}" value_B="wait" return_on_mismatch="FAILURE">
+                        <Sequence>
+                            <SetBlackboard output_key="resume_id" value="{play_id}"/>
+                            <SetBlackboard output_key="resume_index" value="{play_index}"/>
+                            <SetBlackboard output_key="resume_type" value="{play_type}"/>
+                            <SetBlackboard output_key="resume_name" value="{play_name}"/>
+                            <SetBlackboard output_key="resume_state" value="wait"/>
+                        </Sequence>
+                    </BlackboardCheckString>
+                    <BlackboardCheckString value_A="{play_state}" value_B="start" return_on_mismatch="FAILURE">
+                        <Sequence>
+                            <Action ID="ReportMotionRequest" request_id="{play_id}" index="{play_index}" state="preempted" reason="replaced"/>
+                            <SetBlackboard output_key="resume_state" value="none"/>
+                        </Sequence>
+                    </BlackboardCheckString>
+                    <SetBlackboard output_key="resume_state" value="none"/>
+                </Fallback>
+                <SetBlackboard output_key="play_id" value="{request_id}"/>
+                <SetBlackboard output_key="play_index" value="{index}"/>
+                <SetBlackboard output_key="play_type" value="{motion_type}"/>
+                <SetBlackboard output_key="play_name" value="{motion_name}"/>
+                <SetBlackboard output_key="play_state" value="start"/>
+            </Sequence>
+            <BlackboardCheckString name="Start" value_A="{play_state}" value_B="start" return_on_mismatch="FAILURE">
+                <Fallback>
+                    <Sequence>
+                        <SubTree ID="StartMotion" __shared_blackboard="true"/>
+                        <SetBlackboard output_key="play_state" value="wait"/>
+                        <Action ID="ReportMotionRequest" request_id="{play_id}" index="{play_index}" state="started"/>
+                        <BlackboardCheckString value_A="{resume_state}" value_B="wait" return_on_mismatch="SUCCESS">
+                            <Action ID="ReportMotionRequest" request_id="{resume_id}" index="{resume_index}" state="preempted" reason="replaced"/>
+                        </BlackboardCheckString>
+                        <SetBlackboard output_key="resume_state" value="none"/>
+                    </Sequence>
+                    <Sequence name="StartFailed">
+                        <SetBlackboard output_key="play_state" value="done"/>
+                        <Action ID="ReportMotionRequest" request_id="{play_id}" index="{play_index}" state="failed" reason="failed to start"/>
+                        <BlackboardCheckString name="ResumePrevious" value_A="{resume_state}" value_B="wait" return_on_mismatch="SUCCESS">
+                            <Sequence>
+                                <SetBlackboard output_key="play_id" value="{resume_id}"/>
+                                <SetBlackboard output_key="play_index" value="{resume_index}"/>
+                                <SetBlackboard output_key="play_type" value="{resume_type}"/>
+                                <SetBlackboard output_key="play_name" value="{resume_name}"/>
+                                <SetBlackboard output_key="play_state" value="wait"/>
+                            </Sequence>
+                        </BlackboardCheckString>
+                        <SetBlackboard output_key="resume_state" value="none"/>
+                    </Sequence>
+                </Fallback>
+            </BlackboardCheckString>
+            <BlackboardCheckString name="Wait" value_A="{play_state}" value_B="wait" return_on_mismatch="FAILURE">
+                <Fallback>
+                    <Sequence>
+                        <SubTree ID="WaitMotion" __shared_blackboard="true"/>
+                        <SetBlackboard output_key="play_state" value="done"/>
+                        <Action ID="ReportMotionRequest" request_id="{play_id}" index="{play_index}" state="finished"/>
+                    </Sequence>
+                    <Sequence name="WaitFailed">
+                        <SetBlackboard output_key="play_state" value="done"/>
+                        <Action ID="ReportMotionRequest" request_id="{play_id}" index="{play_index}" state="failed" reason="action failed"/>
+                    </Sequence>
+                </Fallback>
+            </BlackboardCheckString>
+            <AlwaysSuccess name="Idle"/>
+        </ReactiveFallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <!--
+      index → 動作。每個分支：index 相符時寫入 {motion_type}（choreo / bvh / policy / mode）與 {motion_name}
+      （舞曲名稱、BVH 檔名（不含 .bvh）、policy 名稱、系統模式名稱）。沒有相符的分支時失敗（unknown index）。
+      新增動作只要在這裡加一個分支。
+    -->
+    <BehaviorTree ID="IndexToMotion">
+        <Fallback>
+            <BlackboardCheckInt value_A="{index}" value_B="0" return_on_mismatch="FAILURE">
+                <Sequence>
+                    <SetBlackboard output_key="motion_type" value="mode"/>
+                    <SetBlackboard output_key="motion_name" value="stop"/>
+                </Sequence>
+            </BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{index}" value_B="1" return_on_mismatch="FAILURE">
+                <Sequence>
+                    <SetBlackboard output_key="motion_type" value="mode"/>
+                    <SetBlackboard output_key="motion_name" value="home"/>
+                </Sequence>
+            </BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{index}" value_B="2" return_on_mismatch="FAILURE">
+                <Sequence>
+                    <SetBlackboard output_key="motion_type" value="choreo"/>
+                    <SetBlackboard output_key="motion_name" value="greeting_demo"/>
+                </Sequence>
+            </BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{index}" value_B="3" return_on_mismatch="FAILURE">
+                <Sequence>
+                    <SetBlackboard output_key="motion_type" value="choreo"/>
+                    <SetBlackboard output_key="motion_name" value="arm_demo_return"/>
+                </Sequence>
+            </BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{index}" value_B="4" return_on_mismatch="FAILURE">
+                <Sequence>
+                    <SetBlackboard output_key="motion_type" value="choreo"/>
+                    <SetBlackboard output_key="motion_name" value="arm_demo"/>
+                </Sequence>
+            </BlackboardCheckInt>
+        </Fallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <!-- 切換到 {play_type} / {play_name}：切換成功即回傳 SUCCESS -->
+    <BehaviorTree ID="StartMotion">
+        <Fallback>
+            <BlackboardCheckString value_A="{play_type}" value_B="choreo" return_on_mismatch="FAILURE">
+                <Action ID="PlayChoreo" choreo="{play_name}" on_same="restart" timeout_ms="{motion_request_start_timeout_ms}"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="bvh" return_on_mismatch="FAILURE">
+                <Action ID="PlayBvh" bvh="{play_name}" on_same="restart" timeout_ms="{motion_request_start_timeout_ms}"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="policy" return_on_mismatch="FAILURE">
+                <Action ID="RunPolicy" policy="{play_name}" on_same="restart" timeout_ms="{motion_request_start_timeout_ms}"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="mode" return_on_mismatch="FAILURE">
+                <Action ID="SwitchMode" mode="{play_name}" on_same="restart" timeout_ms="{motion_request_start_timeout_ms}"/>
+            </BlackboardCheckString>
+        </Fallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <!-- 等 StartMotion 切換的那一次播完（同一個不重新開始；被取代或失敗時回傳 FAILURE） -->
+    <BehaviorTree ID="WaitMotion">
+        <Fallback>
+            <BlackboardCheckString value_A="{play_type}" value_B="choreo" return_on_mismatch="FAILURE">
+                <Action ID="PlayChoreo" choreo="{play_name}" on_same="ignore" wait_finished="true"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="bvh" return_on_mismatch="FAILURE">
+                <Action ID="PlayBvh" bvh="{play_name}" on_same="ignore" wait_finished="true"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="policy" return_on_mismatch="FAILURE">
+                <Action ID="RunPolicy" policy="{play_name}" on_same="ignore" wait_finished="true"/>
+            </BlackboardCheckString>
+            <BlackboardCheckString value_A="{play_type}" value_B="mode" return_on_mismatch="FAILURE">
+                <Action ID="SwitchMode" mode="{play_name}" on_same="ignore" wait_finished="true"/>
+            </BlackboardCheckString>
+        </Fallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <TreeNodesModel>
+        <Action ID="TakeMotionRequest">
+            <input_port name="topic" type="std::string" default="/motion_request">graphen_interfaces/MotionRequest topic</input_port>
+            <input_port name="status_topic" type="std::string" default="/motion_request/status">Status topic for requests superseded before being taken</input_port>
+            <output_port name="request_id" type="std::string">ID of the request taken</output_port>
+            <output_port name="index" type="int">Motion index of the request taken</output_port>
+        </Action>
+        <Action ID="ReportMotionRequest">
+            <input_port name="topic" type="std::string" default="/motion_request/status">graphen_interfaces/MotionRequestStatus topic</input_port>
+            <input_port name="request_id" type="std::string">ID of the request</input_port>
+            <input_port name="index" type="int">Motion index of the request</input_port>
+            <input_port name="state" type="std::string">accepted, rejected, started, finished or failed</input_port>
+            <input_port name="reason" type="std::string" default="">Explanation for the client</input_port>
+        </Action>
+        <Condition ID="IsOk">
+            <input_port name="is_ok_val" type="bool"/>
+        </Condition>
+        <Action ID="SwitchMode">
+            <input_port name="action_name" type="std::string" default="/switch_group_controller/switch_mode">Action name</input_port>
+            <input_port name="mode" type="std::string">System mode to switch to</input_port>
+            <input_port name="timeout_ms" type="int" default="1000">Timeout for server discovery and the switch itself (including loading)</input_port>
+            <input_port name="wait_finished" type="bool" default="false">Return SUCCESS only after the motion has finished</input_port>
+            <input_port name="on_same" type="std::string" default="ignore">When this is already playing: ignore, restart or restart_if_finished</input_port>
+            <input_port name="finish_timeout_ms" type="int" default="0">With wait_finished: limit on waiting for the motion to finish, 0 = no limit</input_port>
+        </Action>
+        <Action ID="PlayChoreo">
+            <input_port name="action_name" type="std::string" default="/switch_group_controller/play_choreo">Action name</input_port>
+            <input_port name="choreo" type="std::string">Name of a published choreography</input_port>
+            <input_port name="content" type="std::string">Choreography script (YAML) to play directly; exclusive with choreo</input_port>
+            <input_port name="timeout_ms" type="int" default="1000">Timeout for server discovery and the switch itself (including loading)</input_port>
+            <input_port name="wait_finished" type="bool" default="false">Return SUCCESS only after the motion has finished</input_port>
+            <input_port name="on_same" type="std::string" default="ignore">When this is already playing: ignore, restart or restart_if_finished</input_port>
+            <input_port name="finish_timeout_ms" type="int" default="0">With wait_finished: limit on waiting for the motion to finish, 0 = no limit</input_port>
+        </Action>
+        <Action ID="PlayBvh">
+            <input_port name="action_name" type="std::string" default="/switch_group_controller/play_bvh">Action name</input_port>
+            <input_port name="bvh" type="std::string">BVH file name without the .bvh extension</input_port>
+            <input_port name="loop" type="bool" default="true">Loop when the end is reached</input_port>
+            <input_port name="time_scale" type="double" default="1.0">Playback speed factor</input_port>
+            <input_port name="timeout_ms" type="int" default="1000">Timeout for server discovery and the switch itself (including loading)</input_port>
+            <input_port name="wait_finished" type="bool" default="false">Return SUCCESS only after the motion has finished</input_port>
+            <input_port name="on_same" type="std::string" default="ignore">When this is already playing: ignore, restart or restart_if_finished</input_port>
+            <input_port name="finish_timeout_ms" type="int" default="0">With wait_finished: limit on waiting for the motion to finish, 0 = no limit</input_port>
+        </Action>
+        <Action ID="RunPolicy">
+            <input_port name="action_name" type="std::string" default="/switch_group_controller/run_policy">Action name</input_port>
+            <input_port name="policy" type="std::string">Name of a policy in the policy library</input_port>
+            <input_port name="timeout_ms" type="int" default="1000">Timeout for server discovery and the switch itself (including loading)</input_port>
+            <input_port name="wait_finished" type="bool" default="false">Return SUCCESS only after the motion has finished</input_port>
+            <input_port name="on_same" type="std::string" default="ignore">When this is already playing: ignore, restart or restart_if_finished</input_port>
+            <input_port name="finish_timeout_ms" type="int" default="0">With wait_finished: limit on waiting for the motion to finish, 0 = no limit</input_port>
+        </Action>
+    </TreeNodesModel>
+    <!-- ////////// -->
+</root>
