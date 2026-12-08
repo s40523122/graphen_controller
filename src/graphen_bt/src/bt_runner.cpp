@@ -174,19 +174,31 @@ int run(const rclcpp::Node::SharedPtr & node) {
 
   RCLCPP_INFO(logger, "Behavior tree started (tick period %ld ms).", tick_period_ms);
 
+  // tick 中丟出的例外（例如 port 讀不到參數）要在這裡接住：直接往外拋時 spin_thread 還沒 join，
+  // std::thread 的解構會呼叫 std::terminate（abort，exit code -6），看不到錯誤訊息
+  int exit_code = 0;
   const auto tick_period = std::chrono::milliseconds(tick_period_ms);
-  while (rclcpp::ok()) {
-    tree.tickRoot();
-    std::this_thread::sleep_for(tick_period);
+  try {
+    while (rclcpp::ok()) {
+      tree.tickRoot();
+      std::this_thread::sleep_for(tick_period);
+    }
+  } catch (const std::exception & e) {
+    RCLCPP_FATAL(logger, "Behavior tree failed while ticking: %s", e.what());
+    exit_code = 1;
   }
 
   // 先停止 tree（讓 RateControl 等背景 thread 結束），再停止 executor
-  tree.haltTree();
+  try {
+    tree.haltTree();
+  } catch (const std::exception & e) {
+    RCLCPP_ERROR(logger, "Halting the tree failed: %s", e.what());
+  }
   executor.cancel();
   if (spin_thread.joinable()) {
     spin_thread.join();
   }
-  return 0;
+  return exit_code;
 }
 
 }  // namespace
