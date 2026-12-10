@@ -124,7 +124,7 @@
         <input type="number" id="custom-code" step="1" placeholder="e.g. 3" required>
         <button class="primary" type="submit">Send</button>
       </form>
-      <p class="hint">Buttons can be pressed while another action is running, to test the "busy" response.</p>
+      <p class="hint">Buttons can be pressed while another action is running. During Talk or an idle motion, one request is queued (200) and runs next; any other request gets "busy".</p>
       <details>
         <summary>Authorization (only if the bridge has an auth_token)</summary>
         <p><input type="password" id="token" placeholder="Bearer token" autocomplete="off" style="width: 100%"></p>
@@ -134,9 +134,9 @@
     <section>
       <h2>Response codes</h2>
       <dl class="codes">
-        <dt>200</dt><dd>Accepted. Code 13 replies only after the game is over and includes the robot's gesture.</dd>
+        <dt>200</dt><dd>Accepted (or queued behind Talk / an idle motion). Code 13 replies only after the game is over and includes the robot's gesture.</dd>
         <dt>400</dt><dd>Invalid request body.</dd>
-        <dt>409</dt><dd>Rejected: the robot is busy (including idle motions), or the action was stopped.</dd>
+        <dt>409</dt><dd>Rejected: the robot is busy (another action is running, or the queue is full), or the action was stopped.</dd>
         <dt>422</dt><dd>Unknown action code.</dd>
         <dt>500</dt><dd>Robot not responding (behavior tree not running), timeout, or the action failed.</dd>
       </dl>

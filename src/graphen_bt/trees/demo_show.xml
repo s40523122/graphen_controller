@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!--
-  Demo 表演版：結構比照 demo_actions.xml（Dispatch 依 code 分派 + RejectWhileBusy 回報 busy），
-  動作換成舞曲庫中的編舞（PlayChoreo，wait_finished），並加上起始姿勢與閒置動作的規則。
+  Demo 表演版：結構比照 demo_actions.xml（Dispatch 依 code 分派 + WhileBusy 處理動作進行中的請求），
+  動作換成舞曲庫中的編舞（PlayChoreo，wait_finished），並加上起始姿勢、閒置動作與排隊的規則。
   入口同樣是 graphen_http_bridge 的 POST /action {"code": N} → /motion_request（index = code）。
 
   code → 動作：
@@ -13,7 +13,15 @@
         0 = rock、2 = scissors、5 = paper；bridge 的 wait_finished_codes 等它做完才回應）
     其他 code 回報 unknown action。
   閒置：{enable_demo_idle} 為 true、且沒有停在 4 的姿勢上時，{demo_idle_seconds} 秒沒有收到請求
-  就隨機播 idle_cola / l_confuse；之後每隔同樣的秒數再播一次。idle 播放中收到的請求回報 busy。
+  就隨機播 idle_cola / l_confuse；之後每隔同樣的秒數再播一次。
+
+  動作進行中收到的請求由 WhileBusy 取出：
+    idle / talk 進行中（{queue_open} = yes）且佇列是空的 → 回報 accepted 並排隊（{queued_*}），
+      目前的動作播完後 Dispatch 優先執行它（不會再回報一次 accepted）
+    佇列已滿、或其他動作進行中 → 回報 busy
+    不認得的 code 一律直接回報 unknown action（不排隊）
+  排隊的請求在 accepted 時 bridge 就回應了；猜拳（13）要等做完才回應，排隊的時間也算在
+  bridge 的 finish_timeout（9.5 s）內。
 
   {posture} 記錄目前的姿勢，決定動作前要先補播什麼：
     init     在 init 的結束位置（其他動作的起點）。除了 4 以外的動作與 heart_down 都會回到這裡
@@ -23,9 +31,9 @@
   heart_down 失敗時維持 pose：之後的請求都會先重試 heart_down，失敗就回報 failed，不做請求的動作
   （4 之後沒有成功接上 heart_down，就不執行其他動作）。
 
-  ByCode 的每個 code 分支：accepted → 設定 {motion} / {end_posture} → PlayFromInit → finished；
+  HandleRequest：KnownCode 檢查 → accepted（排隊的已回報過，略過）→ ByCode 依 code 播放 → finished；
   播放失敗時回報 failed（一般 code 在 accepted 時 bridge 已回應；猜拳會回 500）。
-  補播 init / heart_down 的時間也算在請求內：猜拳要在 bridge 的 finish_timeout（9.5 s）內做完。
+  補播 init / heart_down 的時間也算在請求內。新增 code 時 KnownCode 與 ByCode 都要加。
 
   以 bt_runner 參數設定（bt_runner.yaml）：
     gp_enable_demo_idle      → {enable_demo_idle}：閒置動作的開關
@@ -42,14 +50,28 @@
     <BehaviorTree ID="BehaviorTree">
         <Sequence>
             <SetBlackboard output_key="posture" value="unknown"/>
+            <SetBlackboard output_key="queued" value="no"/>
+            <SetBlackboard output_key="queue_open" value="no"/>
             <Parallel name="DemoShow" success_threshold="-1" failure_threshold="1">
                 <KeepRunningUntilFailure>
                     <ForceSuccess>
                         <Sequence name="Dispatch">
-                            <!-- 每個 tick 先取請求；沒有請求時累計閒置時間，收到請求時 Wait 被 halt、重新計時 -->
+                            <!-- 上一個動作已結束：之後到的請求不再排隊（idle / talk 開始時才打開） -->
+                            <SetBlackboard output_key="queue_open" value="no"/>
+                            <!-- 每個 tick 先看佇列、再取新請求；都沒有時累計閒置時間，收到請求時 Wait 被 halt、重新計時 -->
                             <ReactiveFallback name="NextTask">
+                                <BlackboardCheckString name="TakeQueued" value_A="{queued}" value_B="yes" return_on_mismatch="FAILURE">
+                                    <Sequence>
+                                        <SetBlackboard output_key="request_id" value="{queued_id}"/>
+                                        <SetBlackboard output_key="code" value="{queued_code}"/>
+                                        <SetBlackboard output_key="queued" value="no"/>
+                                        <SetBlackboard output_key="accepted" value="yes"/>
+                                        <SetBlackboard output_key="task" value="request"/>
+                                    </Sequence>
+                                </BlackboardCheckString>
                                 <Sequence name="TakeRequest">
                                     <Action ID="TakeMotionRequest" request_id="{request_id}" index="{code}"/>
+                                    <SetBlackboard output_key="accepted" value="no"/>
                                     <SetBlackboard output_key="task" value="request"/>
                                 </Sequence>
                                 <Sequence name="IdleDue">
@@ -73,9 +95,29 @@
                 </KeepRunningUntilFailure>
                 <KeepRunningUntilFailure>
                     <ForceSuccess>
-                        <Sequence name="RejectWhileBusy">
+                        <Sequence name="WhileBusy">
                             <Action ID="TakeMotionRequest" request_id="{busy_request_id}" index="{busy_code}"/>
-                            <Action ID="ReportMotionRequest" request_id="{busy_request_id}" index="{busy_code}" state="rejected" reason="busy"/>
+                            <Fallback>
+                                <Sequence name="RejectUnknown">
+                                    <Inverter>
+                                        <SubTree ID="KnownCode" check_code="busy_code"/>
+                                    </Inverter>
+                                    <Action ID="ReportMotionRequest" request_id="{busy_request_id}" index="{busy_code}" state="rejected" reason="unknown action"/>
+                                </Sequence>
+                                <Sequence name="Enqueue">
+                                    <BlackboardCheckString name="QueueOpen" value_A="{queue_open}" value_B="yes" return_on_mismatch="FAILURE">
+                                        <AlwaysSuccess/>
+                                    </BlackboardCheckString>
+                                    <BlackboardCheckString name="QueueEmpty" value_A="{queued}" value_B="no" return_on_mismatch="FAILURE">
+                                        <AlwaysSuccess/>
+                                    </BlackboardCheckString>
+                                    <Action ID="ReportMotionRequest" request_id="{busy_request_id}" index="{busy_code}" state="accepted"/>
+                                    <SetBlackboard output_key="queued_id" value="{busy_request_id}"/>
+                                    <SetBlackboard output_key="queued_code" value="{busy_code}"/>
+                                    <SetBlackboard output_key="queued" value="yes"/>
+                                </Sequence>
+                                <Action ID="ReportMotionRequest" name="RejectBusy" request_id="{busy_request_id}" index="{busy_code}" state="rejected" reason="busy"/>
+                            </Fallback>
                         </Sequence>
                     </ForceSuccess>
                 </KeepRunningUntilFailure>
@@ -83,92 +125,97 @@
         </Sequence>
     </BehaviorTree>
     <!-- ////////// -->
-    <!-- 依 code 分派。每個分支的失敗都在分支內回報 failed，不會落到下一個分支 -->
-    <BehaviorTree ID="HandleRequest">
-        <Fallback name="ByCode">
-            <BlackboardCheckInt name="Code1" value_A="{code}" value_B="1" return_on_mismatch="FAILURE">
-                <Sequence name="Talk">
-                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
-                    <Fallback>
-                        <Sequence>
-                            <SetBlackboard output_key="motion" value="talk"/>
-                            <SetBlackboard output_key="end_posture" value="init"/>
-                            <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
-                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
-                        </Sequence>
-                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
-                    </Fallback>
-                </Sequence>
-            </BlackboardCheckInt>
-            <BlackboardCheckInt name="Code2" value_A="{code}" value_B="2" return_on_mismatch="FAILURE">
-                <Sequence name="Wave">
-                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
-                    <Fallback>
-                        <Sequence>
-                            <SetBlackboard output_key="motion" value="wave"/>
-                            <SetBlackboard output_key="end_posture" value="init"/>
-                            <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
-                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
-                        </Sequence>
-                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
-                    </Fallback>
-                </Sequence>
-            </BlackboardCheckInt>
-            <BlackboardCheckInt name="Code4" value_A="{code}" value_B="4" return_on_mismatch="FAILURE">
-                <Sequence name="Pose">
-                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
-                    <Fallback>
-                        <Sequence>
-                            <Action ID="RandomChoice" options="heart;pose_good;pose_ya" value="{motion}"/>
-                            <!-- 停在姿勢上：之後的任何動作都要先 heart_down -->
-                            <SetBlackboard output_key="end_posture" value="pose"/>
-                            <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
-                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
-                        </Sequence>
-                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
-                    </Fallback>
-                </Sequence>
-            </BlackboardCheckInt>
-            <BlackboardCheckInt name="Code5" value_A="{code}" value_B="5" return_on_mismatch="FAILURE">
-                <Sequence name="HeartDown">
-                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
-                    <Fallback>
-                        <Sequence>
-                            <SubTree ID="LeavePose" __shared_blackboard="true"/>
-                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
-                        </Sequence>
-                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
-                    </Fallback>
-                </Sequence>
-            </BlackboardCheckInt>
-            <BlackboardCheckInt name="Code13" value_A="{code}" value_B="13" return_on_mismatch="FAILURE">
-                <Sequence name="Game520">
-                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
-                    <Fallback>
-                        <Sequence>
-                            <Action ID="RandomChoice" options="game_520_0;game_520_2;game_520_5" value="{motion}"/>
-                            <Switch3 variable="{motion}" case_1="game_520_0" case_2="game_520_2" case_3="game_520_5">
-                                <SetBlackboard name="Rock" output_key="gesture" value="rock"/>
-                                <SetBlackboard name="Scissors" output_key="gesture" value="scissors"/>
-                                <SetBlackboard name="Paper" output_key="gesture" value="paper"/>
-                                <AlwaysFailure/>
-                            </Switch3>
-                            <SetBlackboard output_key="end_posture" value="init"/>
-                            <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
-                            <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished" result_key="robot_gesture" result_value="{gesture}"/>
-                        </Sequence>
-                        <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
-                    </Fallback>
-                </Sequence>
-            </BlackboardCheckInt>
-            <Action ID="ReportMotionRequest" name="UnknownCode" request_id="{request_id}" index="{code}" state="rejected" reason="unknown action"/>
+    <!-- {check_code} 是 demo 認得的 code 時 SUCCESS。新增 code 時這裡與 HandleRequest 的 ByCode 都要加 -->
+    <BehaviorTree ID="KnownCode">
+        <Fallback>
+            <BlackboardCheckInt value_A="{check_code}" value_B="1" return_on_mismatch="FAILURE"><AlwaysSuccess/></BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{check_code}" value_B="2" return_on_mismatch="FAILURE"><AlwaysSuccess/></BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{check_code}" value_B="4" return_on_mismatch="FAILURE"><AlwaysSuccess/></BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{check_code}" value_B="5" return_on_mismatch="FAILURE"><AlwaysSuccess/></BlackboardCheckInt>
+            <BlackboardCheckInt value_A="{check_code}" value_B="13" return_on_mismatch="FAILURE"><AlwaysSuccess/></BlackboardCheckInt>
         </Fallback>
     </BehaviorTree>
     <!-- ////////// -->
-    <!-- 閒置動作：失敗只留 log（沒有對應的請求要回報） -->
+    <!-- 依 code 分派。播放失敗時 ByCode 的所有分支都 FAILURE，回報 failed -->
+    <BehaviorTree ID="HandleRequest">
+        <Fallback>
+            <Sequence>
+                <Fallback name="CheckCode">
+                    <SubTree ID="KnownCode" check_code="code"/>
+                    <ForceFailure>
+                        <Action ID="ReportMotionRequest" name="UnknownCode" request_id="{request_id}" index="{code}" state="rejected" reason="unknown action"/>
+                    </ForceFailure>
+                </Fallback>
+                <Fallback name="ReportAccepted">
+                    <!-- 排隊的請求在排入時已回報過 -->
+                    <BlackboardCheckString value_A="{accepted}" value_B="yes" return_on_mismatch="FAILURE">
+                        <AlwaysSuccess/>
+                    </BlackboardCheckString>
+                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="accepted"/>
+                </Fallback>
+                <Fallback>
+                    <Fallback name="ByCode">
+                        <BlackboardCheckInt name="Code1" value_A="{code}" value_B="1" return_on_mismatch="FAILURE">
+                            <Sequence name="Talk">
+                                <!-- talk 進行中收到的請求可以排隊 -->
+                                <SetBlackboard output_key="queue_open" value="yes"/>
+                                <SetBlackboard output_key="motion" value="talk"/>
+                                <SetBlackboard output_key="end_posture" value="init"/>
+                                <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
+                                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                            </Sequence>
+                        </BlackboardCheckInt>
+                        <BlackboardCheckInt name="Code2" value_A="{code}" value_B="2" return_on_mismatch="FAILURE">
+                            <Sequence name="Wave">
+                                <SetBlackboard output_key="motion" value="wave"/>
+                                <SetBlackboard output_key="end_posture" value="init"/>
+                                <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
+                                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                            </Sequence>
+                        </BlackboardCheckInt>
+                        <BlackboardCheckInt name="Code4" value_A="{code}" value_B="4" return_on_mismatch="FAILURE">
+                            <Sequence name="Pose">
+                                <Action ID="RandomChoice" options="heart;pose_good;pose_ya" value="{motion}"/>
+                                <!-- 停在姿勢上：之後的任何動作都要先 heart_down -->
+                                <SetBlackboard output_key="end_posture" value="pose"/>
+                                <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
+                                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                            </Sequence>
+                        </BlackboardCheckInt>
+                        <BlackboardCheckInt name="Code5" value_A="{code}" value_B="5" return_on_mismatch="FAILURE">
+                            <Sequence name="HeartDown">
+                                <SubTree ID="LeavePose" __shared_blackboard="true"/>
+                                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished"/>
+                            </Sequence>
+                        </BlackboardCheckInt>
+                        <BlackboardCheckInt name="Code13" value_A="{code}" value_B="13" return_on_mismatch="FAILURE">
+                            <Sequence name="Game520">
+                                <Action ID="RandomChoice" options="game_520_0;game_520_2;game_520_5" value="{motion}"/>
+                                <Switch3 variable="{motion}" case_1="game_520_0" case_2="game_520_2" case_3="game_520_5">
+                                    <SetBlackboard name="Rock" output_key="gesture" value="rock"/>
+                                    <SetBlackboard name="Scissors" output_key="gesture" value="scissors"/>
+                                    <SetBlackboard name="Paper" output_key="gesture" value="paper"/>
+                                    <AlwaysFailure/>
+                                </Switch3>
+                                <SetBlackboard output_key="end_posture" value="init"/>
+                                <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
+                                <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="finished" result_key="robot_gesture" result_value="{gesture}"/>
+                            </Sequence>
+                        </BlackboardCheckInt>
+                    </Fallback>
+                    <Action ID="ReportMotionRequest" request_id="{request_id}" index="{code}" state="failed" reason="action failed"/>
+                </Fallback>
+            </Sequence>
+            <!-- 不認得的 code 已在 CheckCode 回報 -->
+            <AlwaysSuccess/>
+        </Fallback>
+    </BehaviorTree>
+    <!-- ////////// -->
+    <!-- 閒置動作：失敗只留 log（沒有對應的請求要回報）。播放中收到的請求可以排隊 -->
     <BehaviorTree ID="Idle">
         <ForceSuccess>
             <Sequence name="IdleMotion">
+                <SetBlackboard output_key="queue_open" value="yes"/>
                 <Action ID="RandomChoice" options="idle_cola;l_confuse" value="{motion}"/>
                 <SetBlackboard output_key="end_posture" value="init"/>
                 <SubTree ID="PlayFromInit" __shared_blackboard="true"/>
@@ -248,6 +295,9 @@
         <Condition ID="IsOk">
             <input_port name="is_ok_val" type="bool"/>
         </Condition>
+        <SubTree ID="KnownCode">
+            <input_port name="check_code" type="int">Code to check</input_port>
+        </SubTree>
         <SubTree ID="HandleRequest"/>
         <SubTree ID="Idle"/>
         <SubTree ID="PlayFromInit"/>
