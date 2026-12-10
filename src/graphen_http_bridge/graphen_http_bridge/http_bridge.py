@@ -2,6 +2,7 @@
 HTTP → BT 的動作請求 bridge（demo 端的「機器人端 HTTP 介面規格」）.
 
   POST /action   body {"code": <int>}
+  GET  /         測試頁（web/action_tester.html，serve_ui 為 true 時），與 API 同來源，不需要 CORS
 
 code 原樣轉成 graphen_interfaces/MotionRequest 的 index 發布給 BT（例如 graphen_bt/trees/demo_actions.xml），
 依 BT 回報的 MotionRequestStatus 回應。回應一律是 JSON：
@@ -23,6 +24,7 @@ auth_token 不是空字串時要帶 `Authorization: Bearer <token>`（demo 規�
   finish_timeout      (double)  wait_finished_codes 從收到請求到回應的上限，要小於 demo 端的 ROBOT_RPS_TIMEOUT_SEC
   wait_finished_codes (int[])   等到動作 finished 才回應的 code
   auth_token          (string)  空字串表示不檢查
+  serve_ui            (bool)    是否在 GET / 提供測試頁（頁面會送出讓機器人動作的請求）
   request_topic       (string)
   status_topic        (string)
 """
@@ -30,10 +32,13 @@ auth_token 不是空字串時要帶 `Authorization: Bearer <token>`（demo 規�
 import hmac
 import http.server
 import json
+import os
 import sys
 import threading
 import time
+from urllib.parse import urlsplit
 
+from ament_index_python.packages import get_package_share_directory
 from graphen_http_bridge.request_registry import PENDING, RequestRegistry
 from graphen_interfaces.msg import MotionRequest, MotionRequestStatus
 import rclpy
@@ -47,6 +52,8 @@ _QOS_DEPTH = 20
 # POST body 的上限（只有一個 code，不需要大）
 _MAX_BODY_BYTES = 4096
 _ACTION_PATH = '/action'
+_UI_PATHS = ('/', '/index.html')
+_UI_FILE = os.path.join('web', 'action_tester.html')
 
 # BT 已做出判斷（不再是 pending）
 _DECIDED_STATES = (
@@ -83,6 +90,8 @@ class HttpBridge(Node):
             description='Codes replied only after the action has finished'))
         self.declare_parameter('auth_token', '', ParameterDescriptor(
             description='Bearer token required by the API; empty disables the check'))
+        self.declare_parameter('serve_ui', False, ParameterDescriptor(
+            description='Serve the action tester page at GET /'))
         self.declare_parameter('request_topic', '/motion_request', ParameterDescriptor(
             description='graphen_interfaces/MotionRequest topic'))
         self.declare_parameter('status_topic', '/motion_request/status', ParameterDescriptor(
@@ -94,6 +103,7 @@ class HttpBridge(Node):
         self.finish_timeout = self.get_parameter('finish_timeout').value
         self.wait_finished_codes = frozenset(self.get_parameter('wait_finished_codes').value)
         self.auth_token = self.get_parameter('auth_token').value
+        serve_ui = self.get_parameter('serve_ui').value
         request_topic = self.get_parameter('request_topic').value
         status_topic = self.get_parameter('status_topic').value
 
@@ -106,6 +116,16 @@ class HttpBridge(Node):
             raise RuntimeError(
                 f'finish_timeout ({self.finish_timeout}) must not be less than '
                 f'decision_timeout ({self.decision_timeout})')
+
+        # 啟動時讀進來：檔案缺少時立即失敗，不要等到有人開頁面才發現
+        self.ui_page = None
+        if serve_ui:
+            ui_path = os.path.join(get_package_share_directory('graphen_http_bridge'), _UI_FILE)
+            try:
+                with open(ui_path, 'rb') as f:
+                    self.ui_page = f.read()
+            except OSError as e:
+                raise RuntimeError(f'Cannot read the action tester page {ui_path}: {e}') from e
 
         self.registry = RequestRegistry()
 
@@ -187,6 +207,10 @@ def _make_handler(bridge):
         protocol_version = 'HTTP/1.1'
 
         def do_GET(self):
+            # 頁面本身不需要驗證：它只是一個表單，送出的 POST /action 仍然檢查 auth_token
+            if bridge.ui_page is not None and urlsplit(self.path).path in _UI_PATHS:
+                self._send(_HTTP_OK, 'text/html; charset=utf-8', bridge.ui_page)
+                return
             self._reply(_HTTP_NOT_FOUND, _error('not found'))
 
         def do_POST(self):
@@ -236,9 +260,11 @@ def _make_handler(bridge):
             return False
 
         def _reply(self, status, payload):
-            data = json.dumps(payload).encode()
+            self._send(status, 'application/json', json.dumps(payload).encode())
+
+        def _send(self, status, content_type, data):
             self.send_response(status)
-            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -262,6 +288,9 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         bridge.get_logger().info(
             f'HTTP bridge listening on http://{bridge.bind_address}:{bridge.port}{_ACTION_PATH}')
+        if bridge.ui_page is not None:
+            bridge.get_logger().info(
+                f'Action tester page: http://localhost:{bridge.port}/')
         rclpy.spin(bridge)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass

@@ -7,6 +7,7 @@
   <maintainer email="riverji@graphen.ai">jin</maintainer>
   <license>TODO: License declaration</license>
 
+  <exec_depend>ament_index_python</exec_depend>
   <exec_depend>graphen_interfaces</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>

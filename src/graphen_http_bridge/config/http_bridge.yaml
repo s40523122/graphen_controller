@@ -12,6 +12,8 @@ http_bridge:
     finish_timeout: 9.5
     # 空字串 = 不檢查（demo 規格不驗證）；設定後 client 要帶 "Authorization: Bearer <token>"
     auth_token: ""
+    # GET / 提供測試頁（web/action_tester.html）：瀏覽器開 http://localhost:8080/ 按按鈕送 POST /action
+    serve_ui: true
     # 必須和樹中 TakeMotionRequest / ReportMotionRequest 的 topic 一致
     request_topic: /motion_request
     status_topic: /motion_request/status

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<!--
+  graphen_http_bridge 的測試頁：由 bridge 在 GET / 提供（與 POST /action 同來源，不需要 CORS）。
+  按鈕對應 graphen_bt/trees/demo_show.xml 的 code；改樹的 code 時同步修改下面的 ACTIONS。
+  不載入任何外部資源（活動現場可能沒有網路）。
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Action Tester</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #6b7280; --border: #dfe3ea;
+    --accent: #2563eb; --accent-soft: #e8efff;
+    --ok: #15803d; --ok-soft: #e7f6ec; --warn: #b45309; --warn-soft: #fdf3e2;
+    --err: #b91c1c; --err-soft: #fdecec; --info-soft: #eef0f4;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 18px 28px; background: var(--card); border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 22px; }
+  header .endpoint { color: var(--muted); font-size: 14px; }
+  header code { background: var(--info-soft); padding: 2px 6px; border-radius: 4px; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px;
+    max-width: 1280px; margin: 0 auto; padding: 24px 28px;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+  section + section { margin-top: 24px; }
+  h2 { margin: 0 0 14px; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+
+  .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .action {
+    position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+    min-height: 132px; padding: 16px; text-align: left; cursor: pointer;
+    background: var(--card); color: var(--text); font: inherit;
+    border: 2px solid var(--border); border-radius: 12px; transition: border-color .15s, background .15s;
+  }
+  .action:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .action:active { transform: translateY(1px); }
+  .action .code {
+    font-size: 13px; font-weight: 600; color: var(--accent);
+    background: var(--accent-soft); padding: 2px 8px; border-radius: 999px;
+  }
+  .action .label { font-size: 20px; font-weight: 700; }
+  .action .detail { font-size: 13px; color: var(--muted); }
+  .action.pending { border-color: var(--accent); }
+  .action.pending::after {
+    content: ""; position: absolute; top: 14px; right: 14px; width: 16px; height: 16px;
+    border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .custom { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
+  .custom label { font-weight: 600; }
+  input {
+    font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; min-width: 0;
+  }
+  input[type=number] { width: 120px; }
+  button.primary {
+    font: inherit; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 8px;
+    background: var(--accent); color: #fff; cursor: pointer;
+  }
+  button.link { font: inherit; font-size: 14px; border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
+  .hint { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+
+  .result { border-radius: 10px; padding: 18px; background: var(--info-soft); min-height: 150px; }
+  .result.ok { background: var(--ok-soft); }
+  .result.warn { background: var(--warn-soft); }
+  .result.err { background: var(--err-soft); }
+  .result .status { font-size: 28px; font-weight: 800; }
+  .result.ok .status { color: var(--ok); }
+  .result.warn .status { color: var(--warn); }
+  .result.err .status { color: var(--err); }
+  .result .meaning { margin-top: 4px; font-size: 16px; }
+  .result .gesture { margin-top: 12px; font-size: 32px; font-weight: 800; }
+  .result .meta { margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .result pre {
+    margin: 10px 0 0; padding: 10px; background: rgba(255,255,255,.7); border-radius: 6px;
+    font-size: 13px; white-space: pre-wrap; word-break: break-all;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  td.response { word-break: break-all; }
+  .pill { display: inline-block; font-weight: 700; padding: 1px 8px; border-radius: 999px; font-size: 13px; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.err { background: var(--err-soft); color: var(--err); }
+  .pill.wait { background: var(--info-soft); color: var(--muted); }
+  .history-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .empty { color: var(--muted); font-size: 14px; }
+
+  dl.codes { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 14px; }
+  dl.codes dt { font-weight: 700; }
+  dl.codes dd { margin: 0; color: var(--muted); }
+  details { margin-top: 18px; font-size: 14px; }
+  details summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Robot Action Tester</h1>
+  <div class="endpoint">Sends <code>POST /action</code> with <code>{"code": N}</code> to <code id="origin"></code></div>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Actions</h2>
+      <div class="actions" id="actions"></div>
+      <form class="custom" id="custom-form">
+        <label for="custom-code">Custom code</label>
+        <input type="number" id="custom-code" step="1" placeholder="e.g. 3" required>
+        <button class="primary" type="submit">Send</button>
+      </form>
+      <p class="hint">Buttons can be pressed while another action is running, to test the "busy" response.</p>
+      <details>
+        <summary>Authorization (only if the bridge has an auth_token)</summary>
+        <p><input type="password" id="token" placeholder="Bearer token" autocomplete="off" style="width: 100%"></p>
+      </details>
+    </section>
+
+    <section>
+      <h2>Response codes</h2>
+      <dl class="codes">
+        <dt>200</dt><dd>Accepted. Code 13 replies only after the game is over and includes the robot's gesture.</dd>
+        <dt>400</dt><dd>Invalid request body.</dd>
+        <dt>409</dt><dd>Rejected: the robot is busy (including idle motions), or the action was stopped.</dd>
+        <dt>422</dt><dd>Unknown action code.</dd>
+        <dt>500</dt><dd>Robot not responding (behavior tree not running), timeout, or the action failed.</dd>
+      </dl>
+    </section>
+  </div>
+
+  <div>
+    <section>
+      <h2>Last response</h2>
+      <div class="result" id="result">
+        <div class="status">Ready</div>
+        <div class="meaning">Press an action to send a request.</div>
+      </div>
+    </section>
+
+    <section>
+      <div class="history-head">
+        <h2>History</h2>
+        <button class="link" id="clear-history" type="button">Clear</button>
+      </div>
+      <table>
+        <thead><tr><th>Time</th><th>Code</th><th>Status</th><th>Response</th><th>Duration</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+      <p class="empty" id="history-empty">No requests yet.</p>
+    </section>
+  </div>
+</main>
+
+<script>
+  // demo_show.xml 的 code；樹改變時同步修改
+  const ACTIONS = [
+    { code: 1,  label: "Talk",          detail: "Plays talk." },
+    { code: 2,  label: "Wave",          detail: "Plays wave." },
+    { code: 4,  label: "Pose",          detail: "Random: heart / pose_good / pose_ya. Holds the pose until the next action." },
+    { code: 5,  label: "Release pose",  detail: "Plays heart_down (only when holding a pose)." },
+    { code: 13, label: "Game",          detail: "Random gesture: rock / scissors / paper. Replies when finished, with the gesture." },
+  ];
+  const GESTURES = { rock: "Rock (0)", scissors: "Scissors (2)", paper: "Paper (5)" };
+  const MEANINGS = {
+    200: "Accepted", 400: "Invalid request", 401: "Unauthorized", 404: "Not found",
+    409: "Rejected", 413: "Request too large", 422: "Unknown action", 500: "Error",
+  };
+  const MAX_HISTORY = 50;
+
+  const $ = (id) => document.getElementById(id);
+  $("origin").textContent = location.origin;
+
+  function toneOf(status) {
+    if (status === 200) return "ok";
+    if (status === 409 || status === 422) return "warn";
+    return "err";
+  }
+
+  function nameOf(code) {
+    const action = ACTIONS.find((a) => a.code === code);
+    return action ? `${code} · ${action.label}` : String(code);
+  }
+
+  function showResult(code, status, body, ms) {
+    const box = $("result");
+    box.className = "result " + (status === null ? "err" : toneOf(status));
+    box.replaceChildren();
+    const add = (cls, text) => {
+      const el = document.createElement(cls === "pre" ? "pre" : "div");
+      if (cls !== "pre") el.className = cls;
+      el.textContent = text;
+      box.appendChild(el);
+    };
+    if (status === null) {
+      add("status", "No connection");
+      add("meaning", "Could not reach the bridge. Is http_bridge running?");
+    } else {
+      add("status", `${status} ${MEANINGS[status] || ""}`.trim());
+      if (body && body.ok === false && body.error) add("meaning", `Error: ${body.error}`);
+      const gesture = body && body.result && body.result.robot_gesture;
+      if (gesture) add("gesture", `Robot played: ${GESTURES[gesture] || gesture}`);
+    }
+    add("meta", `Code ${nameOf(code)} · ${ms} ms · ${new Date().toLocaleTimeString()}`);
+    if (body !== undefined) add("pre", typeof body === "string" ? body : JSON.stringify(body));
+  }
+
+  function addHistoryRow(code) {
+    const row = document.createElement("tr");
+    const cells = [new Date().toLocaleTimeString(), nameOf(code), "", "…", ""];
+    for (const text of cells) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      row.appendChild(td);
+    }
+    row.children[3].className = "response";
+    const pill = document.createElement("span");
+    pill.className = "pill wait";
+    pill.textContent = "waiting";
+    row.children[2].appendChild(pill);
+    $("history").prepend(row);
+    while ($("history").children.length > MAX_HISTORY) $("history").lastChild.remove();
+    $("history-empty").hidden = true;
+    return (status, body, ms) => {
+      pill.className = "pill " + (status === null ? "err" : toneOf(status));
+      pill.textContent = status === null ? "no connection" : String(status);
+      row.children[3].textContent =
+        body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+      row.children[4].textContent = `${ms} ms`;
+    };
+  }
+
+  async function send(code, button) {
+    if (button) button.classList.add("pending");
+    const finish = addHistoryRow(code);
+    const headers = { "Content-Type": "application/json" };
+    const token = $("token").value.trim();
+    if (token) headers["Authorization"] = "Bearer " + token;
+    const start = performance.now();
+    let status = null;
+    let body;
+    try {
+      const response = await fetch("/action", { method: "POST", headers, body: JSON.stringify({ code }) });
+      status = response.status;
+      const text = await response.text();
+      try { body = JSON.parse(text); } catch { body = text; }
+    } catch (e) {
+      body = String(e);
+    }
+    const ms = Math.round(performance.now() - start);
+    finish(status, body, ms);
+    showResult(code, status, body, ms);
+    if (button) button.classList.remove("pending");
+  }
+
+  for (const action of ACTIONS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action";
+    for (const [cls, text] of [["code", `Code ${action.code}`], ["label", action.label], ["detail", action.detail]]) {
+      const span = document.createElement("span");
+      span.className = cls;
+      span.textContent = text;
+      button.appendChild(span);
+    }
+    button.addEventListener("click", () => send(action.code, button));
+    $("actions").appendChild(button);
+  }
+
+  $("custom-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const code = Number($("custom-code").value);
+    if (Number.isInteger(code)) send(code, null);
+  });
+
+  $("clear-history").addEventListener("click", () => {
+    $("history").replaceChildren();
+    $("history-empty").hidden = false;
+  });
+</script>
+</body>
+</html>

@@ -356,6 +356,8 @@ curl -X POST http://<robot-ip>:8080/action -H "Content-Type: application/json" -
 # 倒數、出拳之後：{"ok": true, "result": {"robot_gesture": "paper"}}
 ```
 
+測試頁：bridge 在 `GET /` 提供 [action_tester.html](src/graphen_http_bridge/web/action_tester.html)（英文介面，不需要網路），瀏覽器開 `http://localhost:8080/`（其他電腦用 `http://<robot-ip>:8080/`），按鈕送出 `POST /action`，顯示狀態碼、錯誤、猜拳手勢、耗時與歷史紀錄；動作中可以再按來測 busy。按鈕對應 `demo_show.xml` 的 code（改樹時同步修改頁面的 `ACTIONS`），其他 code 用 Custom code 送出。`serve_ui: false` 關閉。
+
 | HTTP | body | 情況 |
 |---|---|---|
 | 200 | `{"ok": true}` | BT 接受。一般動作收到就回（約 0.1 s），不等動作做完 |
