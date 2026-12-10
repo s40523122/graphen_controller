@@ -31,6 +31,11 @@ bt_runner:
     # 切換（含載入內容）的上限。逾時之後 controller 才完成的切換會被樹切回原本的動作，要大於最長的載入時間
     gp_motion_request_start_timeout_ms: 5000
 
+    # demo_show.xml（demo 表演版：code → 編舞，動作前回到 init 的結束位置）
+    gp_enable_demo_idle: true               # 閒置動作（idle_cola / l_confuse）的開關
+    gp_demo_idle_seconds: 5                 # int，多久沒有請求就播閒置動作（s）
+    gp_demo_start_timeout_ms: 5000          # 每次播放的切換上限（含載入內容）
+
     # face_track.xml（視覺跟隨：頭部轉向外部節點提供的人臉中心）。型別要和樹的 port 一致：
     # 小數的參數一律寫成 x.0。門檻都是正規化誤差（畫面中心 0、邊緣 1），不需要相機校正
     gp_enable_face_track: false

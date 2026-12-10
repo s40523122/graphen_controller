@@ -384,6 +384,7 @@ curl -X POST http://<robot-ip>:8080/action -H "Content-Type: application/json" -
 - **動作內容還沒準備好：目前都是 `FakeMotion`**（只印 log、等待模擬的秒數：一般 3 s、code 5 為 1 s、猜拳 3 s），不送任何指令，不需要 bringup 也能測試整個 HTTP 流程。內容準備好後，把各分支的 `FakeMotion` 換成播放節點（例如 `PlayChoreo choreo="wave_both" wait_finished="true"`）。猜拳的出拳動作要停在出拳的姿勢（demo 端要求維持 2–3 s）。
 - 設定在 [http_bridge.yaml](src/graphen_http_bridge/config/http_bridge.yaml)：`bind_address: 0.0.0.0`（demo 筆電從同網段呼叫）、port 8080、不驗證（`auth_token` 空字串；設定後 client 要帶 `Authorization: Bearer <token>`）。這是會讓機器人動作的入口，只接在 demo 用的網路上。`decision_timeout` / `finish_timeout` 要分別小於 demo 端的 `ROBOT_TIMEOUT_SEC`（2 s）/ `ROBOT_RPS_TIMEOUT_SEC`（10 s）。
 - `motion_request.xml` 是另一棵樹：index 直接對應到實際的播放（編舞 / 系統模式），新的取代舊的，有 `gp_enable_motion_request` 開關（false 時回 409 `disabled`）；也接同一個 bridge。狀態 `preempted` 在新的請求切換成功之後才回報，切換失敗時（例如不可中斷的編舞播放中）原本的請求照常追蹤到 `finished`。
+- `demo_show.xml` 是表演版（同一個 bridge）：code 1 `talk`、2 `wave`、4 隨機 `heart` / `pose_good` / `pose_ya`（停在姿勢上）、5 `heart_down`、13 隨機 `game_520_0` / `_2` / `_5`（帶回 `robot_gesture`：rock / scissors / paper），都是舞曲庫中的編舞。動作前先回到 `init` 的結束位置（剛啟動、失敗之後播 `init`；停在 4 的姿勢上時先播 `heart_down`，它失敗時所有請求回報 failed、不做動作）。`gp_enable_demo_idle` 為 true 且不在 4 的姿勢上時，`gp_demo_idle_seconds` 秒沒有請求就隨機播 `idle_cola` / `l_confuse`，播放中的請求回報 busy。規則細節見樹檔開頭的註解。
 - 不經過 HTTP 也可以直接發布：`ros2 topic pub --once -w 1 /motion_request graphen_interfaces/msg/MotionRequest "{request_id: test1, index: 2}"`，再 `ros2 topic echo /motion_request/status` 看狀態（accepted / rejected / started / finished / failed / preempted）。
 
 ### 視覺跟隨（頭部轉向人臉）
